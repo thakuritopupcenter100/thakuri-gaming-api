@@ -1,0 +1,17 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600" width="400" height="600">
+  <rect width="400" height="600" rx="20" fill="#1a1e30"/>
+  <rect x="20" y="20" width="360" height="80" rx="12" fill="#222840"/>
+  <text x="200" y="55" text-anchor="middle" font-family="'Segoe UI', sans-serif" font-weight="900" font-size="18" fill="#60bb46">PAYMENT COMPLETED</text>
+  <text x="200" y="80" text-anchor="middle" font-family="'Segoe UI', sans-serif" font-weight="700" font-size="14" fill="#94a3b8">eSewa / Khalti Receipt Proof</text>
+  <line x1="40" y1="120" x2="360" y2="120" stroke="#334155" stroke-dasharray="6"/>
+  <text x="50" y="160" font-family="'Segoe UI', sans-serif" font-size="14" fill="#94a3b8">Sender Name:</text>
+  <text x="350" y="160" text-anchor="end" font-family="'Segoe UI', sans-serif" font-weight="700" font-size="14" fill="#ffffff">Verified Gamer</text>
+  <text x="50" y="200" font-family="'Segoe UI', sans-serif" font-size="14" fill="#94a3b8">Receiver Number:</text>
+  <text x="350" y="200" text-anchor="end" font-family="'Segoe UI', sans-serif" font-weight="700" font-size="14" fill="#38ef7d">9717877741</text>
+  <text x="50" y="240" font-family="'Segoe UI', sans-serif" font-size="14" fill="#94a3b8">Amount:</text>
+  <text x="350" y="240" text-anchor="end" font-family="'Segoe UI', sans-serif" font-weight="900" font-size="20" fill="#ffd700">Rs. 220.00</text>
+  <text x="50" y="280" font-family="'Segoe UI', sans-serif" font-size="14" fill="#94a3b8">Txn Code:</text>
+  <text x="350" y="280" text-anchor="end" font-family="'Segoe UI', sans-serif" font-weight="700" font-size="14" fill="#38bdf8">ESW-99182301</text>
+  <rect x="40" y="320" width="320" height="220" rx="12" fill="#0f121d" stroke="#334155"/>
+  <text x="200" y="435" text-anchor="middle" font-family="'Segoe UI', sans-serif" font-weight="700" font-size="14" fill="#64748b">Verified Screenshot Proof</text>
+</svg>

@@ -1,0 +1,394 @@
+import { useState, useEffect, useCallback } from 'react'
+import { useToast } from '../../context/ToastContext.jsx'
+import { createOrderSocket } from '../../utils/wsClient.js'
+
+const VERIFY_FILTERS = [
+  { id: 'unverified', label: '⏳ Pending Verification' },
+  { id: 'verified', label: '✅ Verified' },
+  { id: 'rejected', label: '❌ Rejected' },
+  { id: 'all', label: 'All Payments' },
+]
+
+function formatMethodLabel(method) {
+  if (method === 'khalti') return 'Khalti Personal QR'
+  if (method === 'bank_transfer' || method === 'nimb_bank') return 'NIMB Bank Personal QR (Fonepay)'
+  if (method === 'esewa') return 'eSewa Personal QR'
+  return method || '—'
+}
+
+export default function AdminPayments() {
+  const [orders, setOrders] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [verifyFilter, setVerifyFilter] = useState('unverified')
+  const [methodFilter, setMethodFilter] = useState('all')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [inspectOrder, setInspectOrder] = useState(null)
+  const [noteInput, setNoteInput] = useState('')
+  const [receivedAmountInput, setReceivedAmountInput] = useState('')
+  const [processingId, setProcessingId] = useState(null)
+  const { showToast } = useToast()
+
+  const token = localStorage.getItem('tk_token')
+
+  const fetchOrders = useCallback(async () => {
+    setLoading(true)
+    try {
+      const params = new URLSearchParams()
+      if (searchQuery) params.set('search', searchQuery)
+      const res = await fetch(`/api/admin/orders?${params}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      })
+      const data = await res.json()
+      if (data.success) {
+        // Exclude wallet orders since wallet payments are auto-verified
+        setOrders((data.orders || []).filter(o => o.payment_method !== 'wallet'))
+      }
+    } catch {
+      showToast('Failed to load payment submissions', 'error')
+    }
+    setLoading(false)
+  }, [searchQuery, token, showToast])
+
+  useEffect(() => { fetchOrders() }, [fetchOrders])
+
+  useEffect(() => {
+    if (!token) return
+    const client = createOrderSocket({
+      token,
+      onMessage: (data) => {
+        if (data.type === 'order_updated') {
+          fetchOrders()
+        }
+      },
+    })
+    return () => client.close()
+  }, [token, fetchOrders])
+
+  async function handleVerify(orderId, action, nextStatus = 'completed', receivedAmount) {
+    setProcessingId(orderId)
+    try {
+      const payload = {
+        action,
+        next_status: nextStatus,
+        verification_note: noteInput.trim() || undefined
+      }
+      if (action === 'verify' && receivedAmount !== undefined && receivedAmount !== '') {
+        payload.received_amount = Number(receivedAmount)
+      }
+      const res = await fetch(`/api/admin/orders/${orderId}/verify-payment`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      })
+      const data = await res.json()
+      if (data.success) {
+        showToast(data.message || 'Payment verification updated!', 'success')
+        setInspectOrder(null)
+        setNoteInput('')
+        setReceivedAmountInput('')
+        fetchOrders()
+      } else {
+        showToast(data.error || 'Verification failed', 'error')
+      }
+    } catch {
+      showToast('Network error during verification', 'error')
+    }
+    setProcessingId(null)
+  }
+
+  function openInspect(order) {
+    setInspectOrder(order)
+    setNoteInput(order.verification_note || '')
+    setReceivedAmountInput(String(order.expected_amount ?? order.price ?? ''))
+  }
+
+  const counts = {
+    unverified: orders.filter(o => (o.payment_verified || 'unverified') === 'unverified' && o.status !== 'cancelled').length,
+    verified: orders.filter(o => o.payment_verified === 'verified').length,
+    rejected: orders.filter(o => o.payment_verified === 'rejected').length,
+  }
+
+  const filtered = orders.filter(o => {
+    const vStatus = o.payment_verified || 'unverified'
+    if (verifyFilter !== 'all' && vStatus !== verifyFilter) return false
+    if (methodFilter !== 'all' && o.payment_method !== methodFilter) return false
+    return true
+  })
+
+  return (
+    <div>
+      <div className="admin-header">
+        <div>
+          <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: '2rem', fontWeight: 800 }}>
+            💳 Payment Verification
+          </h1>
+          <p style={{ color: 'var(--text-muted)', marginTop: 4 }}>
+            Verify Khalti, NIMB Bank, and eSewa Transaction IDs &amp; Screenshots
+          </p>
+        </div>
+        <button className="btn btn-outline btn-sm" onClick={fetchOrders}>🔄 Refresh</button>
+      </div>
+
+      {/* Summary Metrics */}
+      <div className="metrics-grid" style={{ marginBottom: 20 }}>
+        <div className="metric-card gold">
+          <div className="metric-label">Pending Verification</div>
+          <div className="metric-val">{counts.unverified}</div>
+        </div>
+        <div className="metric-card green">
+          <div className="metric-label">Verified Payments</div>
+          <div className="metric-val">{counts.verified}</div>
+        </div>
+        <div className="metric-card pink">
+          <div className="metric-label">Rejected Payments</div>
+          <div className="metric-val">{counts.rejected}</div>
+        </div>
+      </div>
+
+      {/* Filters */}
+      <div className="admin-card" style={{ padding: '15px 20px', marginBottom: 20 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+          <input
+            className="form-input"
+            style={{ maxWidth: 280 }}
+            placeholder="🔍 Search Order ID, Txn ID, Player..."
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+          />
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {VERIFY_FILTERS.map(f => (
+              <button
+                key={f.id}
+                className={`btn btn-sm ${verifyFilter === f.id ? 'btn-primary' : 'btn-outline'}`}
+                onClick={() => setVerifyFilter(f.id)}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          <select
+            className="form-input"
+            style={{ width: 'auto', minWidth: 150 }}
+            value={methodFilter}
+            onChange={e => setMethodFilter(e.target.value)}
+          >
+            <option value="all">All Methods</option>
+            <option value="khalti">Khalti</option>
+            <option value="bank_transfer">NIMB Bank</option>
+            <option value="esewa">eSewa</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Payments Table */}
+      <div className="admin-card">
+        {loading ? (
+          <div className="loading-spinner"><div className="spinner"></div> Loading payments...</div>
+        ) : (
+          <div className="table-responsive">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Customer</th>
+                  <th>Method</th>
+                  <th>Transaction ID</th>
+                  <th>Amount</th>
+                  <th>Screenshot</th>
+                  <th>Verification</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 30 }}>
+                      No payments match the selected filter.
+                    </td>
+                  </tr>
+                ) : filtered.map(o => {
+                  const vState = o.payment_verified || 'unverified'
+                  return (
+                    <tr key={o.id}>
+                      <td>
+                        <div className="order-id-cell">#{o.id}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                          {o.game_name} • {o.package_name}
+                        </div>
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{o.user_name || 'Guest'}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>{o.user_phone}</div>
+                      </td>
+                      <td>
+                        <strong>{formatMethodLabel(o.payment_method)}</strong>
+                      </td>
+                      <td style={{ fontFamily: 'monospace', fontSize: '0.84rem', color: 'var(--primary-cyan)' }}>
+                        {o.transaction_code || <span style={{ color: 'var(--text-dim)' }}>—</span>}
+                      </td>
+                      <td style={{ color: 'var(--accent-gold)', fontWeight: 800 }}>Rs. {o.price}</td>
+                      <td>
+                        {o.screenshot_path ? (
+                          <button className="btn btn-outline btn-sm" onClick={() => openInspect(o)}>
+                            🖼️ Inspect
+                          </button>
+                        ) : (
+                          <span style={{ color: 'var(--text-dim)', fontSize: '0.8rem' }}>No file</span>
+                        )}
+                      </td>
+                      <td>
+                        <span className={`status-badge status-${vState === 'verified' ? 'completed' : vState === 'rejected' ? 'cancelled' : 'pending'}`}>
+                          {vState.toUpperCase()}
+                        </span>
+                        {o.verified_by && (
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: 3 }}>
+                            by {o.verified_by}
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            className="btn btn-sm btn-outline"
+                            onClick={() => openInspect(o)}
+                          >
+                            🔍 Review
+                          </button>
+                          {vState === 'unverified' && (
+                            <>
+                              <button
+                                className="btn btn-sm btn-success"
+                                disabled={processingId === o.id}
+                                onClick={() => handleVerify(o.id, 'verify', 'completed')}
+                              >
+                                ✅ Verify
+                              </button>
+                              <button
+                                className="btn btn-sm btn-danger"
+                                disabled={processingId === o.id}
+                                onClick={() => handleVerify(o.id, 'reject')}
+                              >
+                                ❌ Reject
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Inspect & Verify Modal */}
+      {inspectOrder && (
+        <div className="modal-overlay active" onClick={e => e.target === e.currentTarget && setInspectOrder(null)}>
+          <div className="modal-box" style={{ maxWidth: 540 }}>
+            <button className="modal-close" onClick={() => setInspectOrder(null)}>&times;</button>
+            <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.3rem', marginBottom: 14 }}>
+              🔍 Verify Payment — #{inspectOrder.id}
+            </h3>
+
+            <div style={{
+              background: 'rgba(255,255,255,0.03)',
+              border: '1px solid var(--border-color)',
+              borderRadius: 'var(--radius-sm)',
+              padding: 14,
+              marginBottom: 14,
+              fontSize: '0.88rem'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                <span style={{ color: 'var(--text-muted)' }}>Method:</span>
+                <strong>{formatMethodLabel(inspectOrder.payment_method)}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                <span style={{ color: 'var(--text-muted)' }}>Transaction ID:</span>
+                <strong style={{ color: 'var(--primary-cyan)', fontFamily: 'monospace' }}>
+                  {inspectOrder.transaction_code || 'Not provided'}
+                </strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                <span style={{ color: 'var(--text-muted)' }}>Expected Amount:</span>
+                <strong style={{ color: 'var(--accent-gold)' }}>Rs. {inspectOrder.price}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Player ID:</span>
+                <strong style={{ fontFamily: 'monospace' }}>
+                  {inspectOrder.player_id}{inspectOrder.server_id ? ` (${inspectOrder.server_id})` : ''}
+                </strong>
+              </div>
+            </div>
+
+            {inspectOrder.screenshot_path ? (
+              <div style={{ textAlign: 'center', marginBottom: 14 }}>
+                <img
+                  src={inspectOrder.screenshot_path}
+                  alt="Payment Proof Screenshot"
+                  style={{ maxWidth: '100%', maxHeight: 380, borderRadius: 'var(--radius-sm)', objectFit: 'contain', border: '1px solid var(--border-color)' }}
+                />
+              </div>
+            ) : (
+              <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-dim)', border: '1px dashed var(--border-color)', borderRadius: 'var(--radius-sm)', marginBottom: 14 }}>
+                No screenshot uploaded for this order.
+              </div>
+            )}
+
+            <div className="form-group">
+              <label className="form-label">Received Amount (NPR) — Exact Match Required</label>
+              <input
+                className="form-input"
+                type="number"
+                step="0.01"
+                placeholder={`Expected: ${inspectOrder.expected_amount ?? inspectOrder.price}`}
+                value={receivedAmountInput}
+                onChange={e => setReceivedAmountInput(e.target.value)}
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Verification Note (Optional)</label>
+              <input
+                className="form-input"
+                type="text"
+                placeholder="e.g. Verified in Khalti statement / Invalid Txn ID"
+                value={noteInput}
+                onChange={e => setNoteInput(e.target.value)}
+              />
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+              <button
+                className="btn btn-success"
+                style={{ flex: 1 }}
+                disabled={processingId === inspectOrder.id}
+                onClick={() => handleVerify(inspectOrder.id, 'verify', 'completed', receivedAmountInput)}
+              >
+                ✅ Verify &amp; Complete
+              </button>
+              <button
+                className="btn btn-outline"
+                disabled={processingId === inspectOrder.id}
+                onClick={() => handleVerify(inspectOrder.id, 'verify', 'processing', receivedAmountInput)}
+              >
+                ⏳ Verify (Processing)
+              </button>
+              <button
+                className="btn btn-danger"
+                disabled={processingId === inspectOrder.id}
+                onClick={() => handleVerify(inspectOrder.id, 'reject')}
+              >
+                ❌ Reject
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

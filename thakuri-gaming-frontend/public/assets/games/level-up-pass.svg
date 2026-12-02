@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#ff6b00" stop-opacity="0.45"/>
+      <stop offset="60%" stop-color="#7c1d0a" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#0d0a12" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="shieldGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff9900"/>
+      <stop offset="50%" stop-color="#ff4500"/>
+      <stop offset="100%" stop-color="#990018"/>
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff8d6"/>
+      <stop offset="45%" stop-color="#ffd700"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <linearGradient id="diamondGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#a5f3fc"/>
+      <stop offset="50%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Dark Battle Royale Background -->
+  <rect width="240" height="240" rx="28" fill="#0d0a12"/>
+  <rect width="240" height="240" rx="28" fill="url(#bgGlow)"/>
+  <rect x="6" y="6" width="228" height="228" rx="24" fill="none" stroke="url(#goldGrad)" stroke-width="2.5" stroke-opacity="0.6"/>
+
+  <!-- Outer Flame Wings -->
+  <path d="M40 120 L65 75 L78 100 L60 135 Z" fill="#ff5500" opacity="0.8"/>
+  <path d="M200 120 L175 75 L162 100 L180 135 Z" fill="#ff5500" opacity="0.8"/>
+
+  <!-- Center Shield -->
+  <path d="M120 26 L184 54 L174 132 L120 180 L66 132 L56 54 Z" fill="url(#shieldGrad)" stroke="url(#goldGrad)" stroke-width="4" filter="url(#glow)"/>
+  <path d="M120 38 L172 62 L164 126 L120 166 L76 126 L68 62 Z" fill="#1b0d0e" opacity="0.78"/>
+
+  <!-- Level Up Chevrons -->
+  <path d="M90 88 L120 58 L150 88 L138 88 L120 70 L102 88 Z" fill="url(#goldGrad)"/>
+  <path d="M96 108 L120 84 L144 108 L134 108 L120 94 L106 108 Z" fill="#ff9900"/>
+
+  <!-- Center Diamond -->
+  <polygon points="120,104 142,126 120,152 98,126" fill="url(#diamondGrad)" stroke="#ffffff" stroke-width="2"/>
+  <polygon points="120,104 131,126 120,152 109,126" fill="#ffffff" opacity="0.28"/>
+
+  <!-- Bottom Banner Ribbon -->
+  <rect x="26" y="182" width="188" height="36" rx="10" fill="#180a08" stroke="url(#goldGrad)" stroke-width="2.5"/>
+  <text x="120" y="206" text-anchor="middle" font-family="Arial Black, Impact, sans-serif" font-size="18" font-weight="900" fill="url(#goldGrad)" letter-spacing="1.2">LEVEL UP PASS</text>
+</svg>

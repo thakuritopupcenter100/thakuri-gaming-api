@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="rbxBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#141414"/>
+      <stop offset="100%" stop-color="#1a0000"/>
+    </linearGradient>
+    <linearGradient id="rbxRed" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff3333"/>
+      <stop offset="50%" stop-color="#cc0000"/>
+      <stop offset="100%" stop-color="#990000"/>
+    </linearGradient>
+    <linearGradient id="rbxRedShine" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff6666" stop-opacity="0.6"/>
+      <stop offset="30%" stop-color="transparent"/>
+    </linearGradient>
+    <linearGradient id="rbxWhite" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#cccccc"/>
+    </linearGradient>
+    <linearGradient id="rbxTextGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#cccccc"/>
+    </linearGradient>
+    <filter id="rbxShadow">
+      <feDropShadow dx="3" dy="3" stdDeviation="4" flood-color="#cc0000" flood-opacity="0.6"/>
+    </filter>
+    <filter id="rbxGlow">
+      <feGaussianBlur stdDeviation="2" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- Background -->
+  <rect width="400" height="400" rx="28" fill="url(#rbxBg)"/>
+  <!-- Border -->
+  <rect width="400" height="400" rx="28" fill="none" stroke="#cc0000" stroke-width="2.5" stroke-opacity="0.5"/>
+
+  <!-- Roblox tilted square logo - main body -->
+  <g transform="translate(200,185) rotate(15)">
+    <!-- Main red square -->
+    <rect x="-90" y="-90" width="180" height="180" rx="18" fill="url(#rbxRed)" filter="url(#rbxShadow)"/>
+    <!-- Shine overlay -->
+    <rect x="-90" y="-90" width="180" height="90" rx="18" fill="url(#rbxRedShine)"/>
+    <!-- Cutout - white hole (Roblox logo style) -->
+    <rect x="-38" y="-38" width="76" height="76" rx="8" fill="url(#rbxWhite)"/>
+    <!-- Inner shadow of white square -->
+    <rect x="-38" y="-38" width="76" height="20" rx="8" fill="#ffffff" opacity="0.5"/>
+  </g>
+
+  <!-- Small decorative roblox heads (characters) -->
+  <!-- Left character -->
+  <rect x="58" y="270" width="36" height="30" rx="6" fill="url(#rbxRed)" opacity="0.7"/>
+  <rect x="63" y="258" width="26" height="20" rx="5" fill="#ffcc99" opacity="0.9"/>
+  <rect x="66" y="262" width="6" height="4" rx="2" fill="#222"/>
+  <rect x="75" y="262" width="6" height="4" rx="2" fill="#222"/>
+  <!-- Right character -->
+  <rect x="306" y="270" width="36" height="30" rx="6" fill="url(#rbxRed)" opacity="0.7"/>
+  <rect x="311" y="258" width="26" height="20" rx="5" fill="#ffcc99" opacity="0.9"/>
+  <rect x="314" y="262" width="6" height="4" rx="2" fill="#222"/>
+  <rect x="323" y="262" width="6" height="4" rx="2" fill="#222"/>
+
+  <!-- ROBLOX text -->
+  <text x="200" y="336" text-anchor="middle" font-family="'Arial Black', 'Impact', sans-serif" font-weight="900" font-size="52" fill="url(#rbxTextGrad)" letter-spacing="2" filter="url(#rbxGlow)">ROBLOX</text>
+  <!-- Red accent under text -->
+  <rect x="80" y="342" width="240" height="4" rx="2" fill="#cc0000" opacity="0.6"/>
+
+  <!-- Tagline -->
+  <text x="200" y="375" text-anchor="middle" font-family="'Arial', sans-serif" font-weight="600" font-size="13" fill="#ff4444" letter-spacing="4" opacity="0.8">ROBUX</text>
+</svg>

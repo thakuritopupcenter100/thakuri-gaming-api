@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="codBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#050505"/>
+      <stop offset="100%" stop-color="#0a0d0a"/>
+    </linearGradient>
+    <linearGradient id="codGreen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#00ff88"/>
+      <stop offset="50%" stop-color="#00cc66"/>
+      <stop offset="100%" stop-color="#005533"/>
+    </linearGradient>
+    <linearGradient id="codGreenText" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#00ff88"/>
+      <stop offset="100%" stop-color="#00cc55"/>
+    </linearGradient>
+    <linearGradient id="codGray" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#aaaaaa"/>
+      <stop offset="100%" stop-color="#555555"/>
+    </linearGradient>
+    <linearGradient id="codBarrel" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#999999"/>
+      <stop offset="50%" stop-color="#555555"/>
+      <stop offset="100%" stop-color="#333333"/>
+    </linearGradient>
+    <filter id="codGlow">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="codGlow2">
+      <feGaussianBlur stdDeviation="2" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="codShadow">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#00ff88" flood-opacity="0.4"/>
+    </filter>
+    <radialGradient id="codReticle" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#00ff88" stop-opacity="0.1"/>
+      <stop offset="80%" stop-color="transparent"/>
+    </radialGradient>
+  </defs>
+  <!-- Background -->
+  <rect width="400" height="400" rx="28" fill="url(#codBg)"/>
+  <!-- Border -->
+  <rect width="400" height="400" rx="28" fill="none" stroke="#00cc55" stroke-width="2.5" stroke-opacity="0.5"/>
+
+  <!-- Tactical crosshair / scope reticle background -->
+  <circle cx="200" cy="175" r="90" fill="url(#codReticle)"/>
+  <circle cx="200" cy="175" r="85" fill="none" stroke="#00ff88" stroke-width="1.5" stroke-opacity="0.3" stroke-dasharray="8,6"/>
+
+  <!-- Assault Rifle (M4-style) SVG illustration -->
+  <!-- Stock -->
+  <path d="M310,210 L340,195 L345,205 L340,215 L315,220 Z" fill="url(#codGray)"/>
+  <!-- Pistol grip -->
+  <path d="M295,210 L310,210 L318,230 L305,238 L288,225 Z" fill="#444"/>
+  <!-- Main body/receiver -->
+  <rect x="145" y="195" width="168" height="22" rx="4" fill="#555"/>
+  <rect x="148" y="197" width="162" height="10" rx="3" fill="#666"/>
+  <!-- Handguard/foregrip -->
+  <rect x="100" y="195" width="55" height="22" rx="3" fill="#444" stroke="#555" stroke-width="1"/>
+  <!-- Handguard rails detail -->
+  <rect x="102" y="208" width="51" height="3" rx="1" fill="#333"/>
+  <rect x="105" y="195" width="3" height="22" rx="1" fill="#333"/>
+  <rect x="118" y="195" width="3" height="22" rx="1" fill="#333"/>
+  <rect x="131" y="195" width="3" height="22" rx="1" fill="#333"/>
+  <rect x="144" y="195" width="3" height="22" rx="1" fill="#333"/>
+  <!-- Barrel -->
+  <rect x="58" y="200" width="52" height="12" rx="4" fill="url(#codBarrel)"/>
+  <!-- Muzzle brake -->
+  <rect x="52" y="198" width="12" height="16" rx="3" fill="#666"/>
+  <rect x="55" y="204" width="6" height="4" rx="1" fill="#333"/>
+  <!-- Suppressor flash from muzzle -->
+  <ellipse cx="52" cy="206" rx="8" ry="5" fill="#00ff88" opacity="0.4" filter="url(#codGlow)"/>
+  <!-- Magazine -->
+  <path d="M205,217 L220,217 L223,250 L208,255 L200,248 Z" fill="#444" stroke="#555" stroke-width="1"/>
+  <!-- Trigger guard -->
+  <path d="M235,217 Q240,235 255,235 Q265,235 268,217" fill="none" stroke="#555" stroke-width="2.5"/>
+  <!-- Sight/scope (top rail) -->
+  <rect x="175" y="188" width="80" height="9" rx="3" fill="#666" stroke="#777" stroke-width="0.5"/>
+  <!-- Red dot sight -->
+  <rect x="195" y="183" width="38" height="20" rx="4" fill="#333" stroke="#555" stroke-width="1"/>
+  <circle cx="214" cy="192" r="4" fill="#00ff88" opacity="0.9" filter="url(#codGlow2)"/>
+  <!-- Charging handle -->
+  <rect x="285" y="193" width="10" height="8" rx="2" fill="#777"/>
+
+  <!-- Scope reticle lines -->
+  <line x1="200" y1="90" x2="200" y2="135" stroke="#00ff88" stroke-width="1.5" stroke-opacity="0.5"/>
+  <line x1="200" y1="145" x2="200" y2="162" stroke="#00ff88" stroke-width="1.5" stroke-opacity="0.8"/>
+  <line x1="115" y1="175" x2="158" y2="175" stroke="#00ff88" stroke-width="1.5" stroke-opacity="0.5"/>
+  <line x1="162" y1="175" x2="178" y2="175" stroke="#00ff88" stroke-width="1.5" stroke-opacity="0.8"/>
+  <line x1="222" y1="175" x2="238" y2="175" stroke="#00ff88" stroke-width="1.5" stroke-opacity="0.8"/>
+  <line x1="242" y1="175" x2="285" y2="175" stroke="#00ff88" stroke-width="1.5" stroke-opacity="0.5"/>
+  <!-- Center circle reticle -->
+  <circle cx="200" cy="175" r="15" fill="none" stroke="#00ff88" stroke-width="1.5" stroke-opacity="0.8" filter="url(#codGlow2)"/>
+  <circle cx="200" cy="175" r="3" fill="#00ff88" opacity="0.9" filter="url(#codGlow)"/>
+
+  <!-- CALL OF DUTY text -->
+  <text x="200" y="296" text-anchor="middle" font-family="'Arial Black', 'Impact', sans-serif" font-weight="900" font-size="22" fill="url(#codGreenText)" letter-spacing="2" filter="url(#codShadow)">CALL OF DUTY</text>
+  <text x="200" y="325" text-anchor="middle" font-family="'Arial Black', 'Impact', sans-serif" font-weight="900" font-size="30" fill="#ffffff" letter-spacing="1" filter="url(#codGlow2)">MOBILE</text>
+
+  <!-- Tagline -->
+  <text x="200" y="358" text-anchor="middle" font-family="'Arial', sans-serif" font-weight="600" font-size="13" fill="#00ff88" letter-spacing="4" opacity="0.7">CP · CREDITS</text>
+
+  <!-- Green divider lines -->
+  <line x1="90" y1="302" x2="145" y2="302" stroke="#00cc55" stroke-width="1.5" opacity="0.5"/>
+  <line x1="255" y1="302" x2="310" y2="302" stroke="#00cc55" stroke-width="1.5" opacity="0.5"/>
+</svg>

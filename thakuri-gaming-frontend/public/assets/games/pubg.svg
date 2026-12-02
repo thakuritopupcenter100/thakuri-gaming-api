@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="pubgBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0d0d0d"/>
+      <stop offset="100%" stop-color="#1a1200"/>
+    </linearGradient>
+    <linearGradient id="pubgGold" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffe066"/>
+      <stop offset="30%" stop-color="#f7c410"/>
+      <stop offset="60%" stop-color="#d4860a"/>
+      <stop offset="100%" stop-color="#8b5500"/>
+    </linearGradient>
+    <linearGradient id="pubgGoldText" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffe566"/>
+      <stop offset="50%" stop-color="#f7c410"/>
+      <stop offset="100%" stop-color="#b8860b"/>
+    </linearGradient>
+    <linearGradient id="pubgHelmet" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2d2d2d"/>
+      <stop offset="50%" stop-color="#1a1a1a"/>
+      <stop offset="100%" stop-color="#0d0d0d"/>
+    </linearGradient>
+    <filter id="pubgGlow">
+      <feGaussianBlur stdDeviation="3" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="pubgShadow">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#f7c410" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+  <!-- Background -->
+  <rect width="400" height="400" rx="28" fill="url(#pubgBg)"/>
+  <!-- Border -->
+  <rect width="400" height="400" rx="28" fill="none" stroke="#f7c410" stroke-width="2.5" stroke-opacity="0.5"/>
+
+  <!-- PUBG Frying Pan (iconic) -->
+  <ellipse cx="200" cy="195" rx="85" ry="85" fill="url(#pubgHelmet)" stroke="#f7c410" stroke-width="3"/>
+  <!-- Pan texture rings -->
+  <ellipse cx="200" cy="195" rx="70" ry="70" fill="none" stroke="#333" stroke-width="1" stroke-opacity="0.5"/>
+  <ellipse cx="200" cy="195" rx="55" ry="55" fill="none" stroke="#2a2a2a" stroke-width="1" stroke-opacity="0.5"/>
+  <!-- Pan handle -->
+  <rect x="275" y="183" width="70" height="24" rx="12" fill="url(#pubgHelmet)" stroke="#f7c410" stroke-width="2"/>
+  <!-- Handle rivets -->
+  <circle cx="295" cy="195" r="4" fill="#f7c410" opacity="0.7"/>
+  <circle cx="330" cy="195" r="4" fill="#f7c410" opacity="0.7"/>
+
+  <!-- Level 3 Helmet on pan -->
+  <ellipse cx="200" cy="175" rx="55" ry="48" fill="#2a2a2a" stroke="#f7c410" stroke-width="2.5"/>
+  <!-- Helmet visor -->
+  <path d="M155,185 Q200,215 245,185" fill="#1a3a1a" stroke="#2a4a2a" stroke-width="1.5"/>
+  <!-- Helmet stripes -->
+  <rect x="174" y="150" width="8" height="30" rx="3" fill="#f7c410" opacity="0.8"/>
+  <rect x="218" y="150" width="8" height="30" rx="3" fill="#f7c410" opacity="0.8"/>
+  <!-- Helmet top rail -->
+  <rect x="155" y="155" width="90" height="8" rx="4" fill="#f7c410" opacity="0.6"/>
+
+  <!-- UC coin emblem -->
+  <circle cx="200" cy="225" r="22" fill="#f7c410" filter="url(#pubgGlow)"/>
+  <circle cx="200" cy="225" r="17" fill="#8b5500"/>
+  <text x="200" y="230" text-anchor="middle" font-family="'Arial Black', sans-serif" font-weight="900" font-size="13" fill="#ffe566">UC</text>
+
+  <!-- PUBG MOBILE text -->
+  <text x="200" y="306" text-anchor="middle" font-family="'Arial Black', 'Impact', sans-serif" font-weight="900" font-size="42" fill="url(#pubgGoldText)" letter-spacing="1" filter="url(#pubgShadow)">PUBG</text>
+  <text x="200" y="338" text-anchor="middle" font-family="'Arial Black', 'Impact', sans-serif" font-weight="900" font-size="22" fill="#f7c410" letter-spacing="6">MOBILE</text>
+
+  <!-- UC label -->
+  <text x="200" y="375" text-anchor="middle" font-family="'Arial', sans-serif" font-weight="600" font-size="13" fill="#f7c410" letter-spacing="4" opacity="0.7">UNKNOWN CASH</text>
+</svg>

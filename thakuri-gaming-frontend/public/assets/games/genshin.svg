@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="genBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#050510"/>
+      <stop offset="100%" stop-color="#100520"/>
+    </linearGradient>
+    <linearGradient id="genGold" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffe566"/>
+      <stop offset="50%" stop-color="#f7c410"/>
+      <stop offset="100%" stop-color="#b8860b"/>
+    </linearGradient>
+    <linearGradient id="genBlue" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#66aaff"/>
+      <stop offset="100%" stop-color="#0033cc"/>
+    </linearGradient>
+    <linearGradient id="genPurple" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#cc66ff"/>
+      <stop offset="100%" stop-color="#6600cc"/>
+    </linearGradient>
+    <linearGradient id="genTextGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffe566"/>
+      <stop offset="50%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#ffe566"/>
+    </linearGradient>
+    <radialGradient id="genCenter" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffe566" stop-opacity="0.3"/>
+      <stop offset="60%" stop-color="#cc66ff" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="transparent"/>
+    </radialGradient>
+    <filter id="genGlow">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="genGlow2">
+      <feGaussianBlur stdDeviation="2" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="genShadow">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#f7c410" flood-opacity="0.5"/>
+    </filter>
+  </defs>
+  <!-- Background -->
+  <rect width="400" height="400" rx="28" fill="url(#genBg)"/>
+  <!-- Center radial glow -->
+  <circle cx="200" cy="185" r="130" fill="url(#genCenter)"/>
+  <!-- Border -->
+  <rect width="400" height="400" rx="28" fill="none" stroke="#cc66ff" stroke-width="2.5" stroke-opacity="0.5"/>
+
+  <!-- Genshin Impact Wind Symbol / Anemo-like emblem -->
+  <!-- Outer octagram -->
+  <polygon points="200,70 215,105 250,90 235,125 270,130 245,155 265,185 232,185 225,220 200,200 175,220 168,185 135,185 155,155 130,130 165,125 150,90 185,105" fill="none" stroke="url(#genGold)" stroke-width="2.5" filter="url(#genGlow)" opacity="0.8"/>
+
+  <!-- Inner detailed star -->
+  <polygon points="200,88 212,118 243,108 230,136 258,148 230,152 238,183 213,168 200,195 187,168 162,183 170,152 142,148 170,136 157,108 188,118" fill="url(#genGold)" opacity="0.15"/>
+
+  <!-- Wind/spiral petals -->
+  <path d="M200,100 Q230,130 215,160 Q200,185 185,160 Q175,140 190,125 Q200,115 210,120 Q220,125 215,140 Q210,155 200,155" fill="none" stroke="url(#genBlue)" stroke-width="3" stroke-linecap="round" filter="url(#genGlow2)"/>
+  <path d="M200,100 Q170,130 185,160 Q200,185 215,160 Q225,140 210,125 Q200,115 190,120 Q180,125 185,140 Q190,155 200,155" fill="none" stroke="url(#genPurple)" stroke-width="3" stroke-linecap="round" filter="url(#genGlow2)" opacity="0.8"/>
+
+  <!-- Central circle with Primo Gem -->
+  <circle cx="200" cy="155" r="25" fill="#100520" stroke="url(#genGold)" stroke-width="2.5" filter="url(#genGlow2)"/>
+  <!-- Primo Gem shape (aqua) -->
+  <polygon points="200,138 212,150 212,162 200,170 188,162 188,150" fill="#66d4f7" stroke="#ffffff" stroke-width="1" opacity="0.9" filter="url(#genGlow2)"/>
+  <polygon points="200,142 208,152 208,160 200,167 192,160 192,152" fill="#ffffff" opacity="0.6"/>
+
+  <!-- Stars decoration -->
+  <!-- Star 1 -->
+  <polygon points="130,105 133,115 143,115 135,121 138,131 130,125 122,131 125,121 117,115 127,115" fill="url(#genGold)" opacity="0.7" transform="scale(0.6) translate(90,60)"/>
+  <!-- Star 2 -->
+  <polygon points="270,105 273,115 283,115 275,121 278,131 270,125 262,131 265,121 257,115 267,115" fill="url(#genGold)" opacity="0.7" transform="scale(0.6) translate(-40,60)"/>
+  <!-- Star 3 -->
+  <polygon points="130,220 133,230 143,230 135,236 138,246 130,240 122,246 125,236 117,230 127,230" fill="url(#genGold)" opacity="0.5" transform="scale(0.5) translate(135,100)"/>
+  <!-- Star 4 -->
+  <polygon points="270,220 273,230 283,230 275,236 278,246 270,240 262,246 265,236 257,230 267,230" fill="url(#genGold)" opacity="0.5" transform="scale(0.5) translate(-75,100)"/>
+
+  <!-- Traveler silhouette suggestion at bottom of emblem -->
+  <ellipse cx="200" cy="215" rx="8" ry="4" fill="#f7c410" opacity="0.3" filter="url(#genGlow)"/>
+
+  <!-- GENSHIN IMPACT text -->
+  <text x="200" y="260" text-anchor="middle" font-family="'Arial Black', 'Impact', sans-serif" font-weight="900" font-size="30" fill="url(#genTextGrad)" letter-spacing="1" filter="url(#genShadow)">GENSHIN</text>
+  <text x="200" y="295" text-anchor="middle" font-family="'Arial Black', 'Impact', sans-serif" font-weight="900" font-size="30" fill="url(#genTextGrad)" letter-spacing="1" filter="url(#genShadow)">IMPACT</text>
+
+  <!-- Genesis Crystals label -->
+  <text x="200" y="328" text-anchor="middle" font-family="'Arial', sans-serif" font-weight="600" font-size="13" fill="#cc66ff" letter-spacing="3" opacity="0.8">GENESIS CRYSTALS</text>
+
+  <!-- Decorative bottom stars -->
+  <circle cx="145" cy="358" r="4" fill="#ffe566" opacity="0.5" filter="url(#genGlow2)"/>
+  <circle cx="162" cy="352" r="3" fill="#cc66ff" opacity="0.5"/>
+  <circle cx="176" cy="362" r="4" fill="#ffe566" opacity="0.5" filter="url(#genGlow2)"/>
+  <circle cx="192" cy="354" r="3" fill="#cc66ff" opacity="0.5"/>
+  <circle cx="208" cy="362" r="4" fill="#ffe566" opacity="0.5" filter="url(#genGlow2)"/>
+  <circle cx="224" cy="352" r="3" fill="#cc66ff" opacity="0.5"/>
+  <circle cx="238" cy="362" r="4" fill="#ffe566" opacity="0.5" filter="url(#genGlow2)"/>
+  <circle cx="255" cy="354" r="3" fill="#cc66ff" opacity="0.5"/>
+
+  <!-- Gold divider lines -->
+  <line x1="85" y1="262" x2="145" y2="262" stroke="#f7c410" stroke-width="1" opacity="0.4"/>
+  <line x1="255" y1="262" x2="315" y2="262" stroke="#f7c410" stroke-width="1" opacity="0.4"/>
+</svg>

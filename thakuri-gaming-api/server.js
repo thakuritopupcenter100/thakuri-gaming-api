@@ -1,0 +1,141 @@
+﻿const express = require('express');
+const http = require('node:http');
+const cors = require('cors');
+const path = require('node:path');
+const fs = require('node:fs');
+require('dotenv').config();
+
+// Initialize MongoDB connection
+const { connectDB, SiteSettings } = require('./database/db');
+const { initWebSocket } = require('./services/ws_service');
+
+const authRoutes = require('./routes/auth');
+const gamesRoutes = require('./routes/games');
+const ordersRoutes = require('./routes/orders');
+const paymentRoutes = require('./routes/payment');
+const adminRoutes = require('./routes/admin');
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+// Security & Parsing Middleware
+const envOrigins = (process.env.FRONTEND_URL || '')
+    .split(',')
+    .map(origin => origin.trim())
+    .filter(Boolean);
+
+const allowedOrigins = [
+    'http://localhost:3000',
+    'http://localhost:3001',
+    'http://localhost:5173',
+    'http://127.0.0.1:3000',
+    'http://127.0.0.1:3001',
+    'http://127.0.0.1:5173',
+    ...envOrigins,
+];
+
+const corsOptions = {
+    origin: function (origin, callback) {
+        // Allow requests with no origin (mobile apps, curl, etc.)
+        if (!origin) {
+            return callback(null, true);
+        }
+        const isLocalDevOrigin = process.env.NODE_ENV !== 'production' &&
+            /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+        if (allowedOrigins.includes(origin) || isLocalDevOrigin) {
+            return callback(null, true);
+        }
+        return callback(new Error('Not allowed by CORS'));
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+};
+
+app.use(cors(corsOptions));
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// Ensure upload & asset directories exist
+const uploadsDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadsDir)) {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+}
+
+// Serve Static Assets & Uploads
+app.use(express.static(path.join(__dirname, 'public')));
+app.use('/uploads', express.static(uploadsDir));
+
+// API Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/games', gamesRoutes);
+app.use('/api/orders', ordersRoutes);
+app.use('/api/payment', paymentRoutes);
+app.use('/api/admin', adminRoutes);
+
+// Public Site Config / Contact details
+app.get('/api/info', async (req, res) => {
+    try {
+        const settings = await SiteSettings.findOne({ id: 1 }).lean();
+        res.json({
+            success: true,
+            site_name: settings ? settings.site_name : 'THAKURI TOPUP CENTER100',
+            phone: settings ? settings.phone : '9717877741',
+            whatsapp: settings ? settings.whatsapp : '9717877741',
+            facebook: settings ? settings.facebook : 'THAKURITOPUPCENTER100',
+            tiktok: settings ? settings.tiktok : 'THAKURITOPUPCENTER100',
+            announcement: settings ? settings.announcement : 'Welcome to THAKURI TOPUP CENTER100!'
+        });
+    } catch (e) {
+        res.json({
+            success: true,
+            site_name: 'THAKURI TOPUP CENTER100',
+            whatsapp: '9717877741'
+        });
+    }
+});
+
+// Admin Route (served by React SPA)
+app.get('/admin', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+// Single Page Application Fallback
+app.use((req, res, next) => {
+    if (req.method === 'GET' && !req.path.startsWith('/api')) {
+        return res.sendFile(path.join(__dirname, 'public', 'index.html'));
+    }
+    next();
+});
+
+// Error handling middleware
+app.use((err, req, res, next) => {
+    console.error('Server error:', err);
+    res.status(500).json({
+        success: false,
+        error: err.message || 'Something went wrong on the server!'
+    });
+});
+
+const server = http.createServer(app);
+initWebSocket(server);
+
+// Connect to MongoDB and then start server
+connectDB()
+    .then(() => {
+        server.listen(PORT, () => {
+            console.log(`=======================================================`);
+            console.log(`🎮 THAKURI TOPUP CENTER100 (MongoDB Engine) ON PORT ${PORT}`);
+            console.log(`🌐 Website: http://localhost:${PORT}`);
+            console.log(`🛡️ Admin:   http://localhost:${PORT}/admin`);
+            console.log(`=======================================================`);
+        });
+    })
+    .catch((err) => {
+        console.warn(`[Warning] MongoDB not connected: ${err.message}`);
+        console.log(`Starting server in offline/setup mode on port ${PORT}...`);
+        server.listen(PORT, () => {
+            console.log(`Website: http://localhost:${PORT}`);
+            console.log(`Please configure MONGODB_URI in .env file to enable full database operations.`);
+        });
+    });

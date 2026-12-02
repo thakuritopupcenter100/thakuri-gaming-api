@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="ffBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0a0a0a"/>
+      <stop offset="100%" stop-color="#1a0a00"/>
+    </linearGradient>
+    <linearGradient id="ffFire1" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff0000"/>
+      <stop offset="40%" stop-color="#ff6600"/>
+      <stop offset="80%" stop-color="#ffcc00"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="ffFire2" x1="0%" y1="100%" x2="50%" y2="0%">
+      <stop offset="0%" stop-color="#cc0000"/>
+      <stop offset="50%" stop-color="#ff4400"/>
+      <stop offset="100%" stop-color="#ffaa00"/>
+    </linearGradient>
+    <linearGradient id="ffOrangeText" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff6600"/>
+      <stop offset="50%" stop-color="#ffcc00"/>
+      <stop offset="100%" stop-color="#ff6600"/>
+    </linearGradient>
+    <filter id="ffGlow">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="ffInnerGlow">
+      <feGaussianBlur stdDeviation="2" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <radialGradient id="ffCenter" cx="50%" cy="60%" r="50%">
+      <stop offset="0%" stop-color="#ff6600" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="transparent"/>
+    </radialGradient>
+  </defs>
+  <!-- Background -->
+  <rect width="400" height="400" rx="28" fill="url(#ffBg)"/>
+  <!-- Subtle glow overlay -->
+  <rect width="400" height="400" rx="28" fill="url(#ffCenter)"/>
+  <!-- Border -->
+  <rect width="400" height="400" rx="28" fill="none" stroke="#ff4400" stroke-width="2.5" stroke-opacity="0.6"/>
+
+  <!-- Main flame shape - outer -->
+  <path d="M200,45 C210,80 240,100 255,130 C275,165 270,190 255,210 C245,225 230,230 225,240 C240,215 235,195 220,185 C230,210 220,235 200,250 C180,235 170,210 180,185 C165,195 160,215 175,240 C170,230 155,225 145,210 C130,190 125,165 145,130 C160,100 190,80 200,45Z" fill="url(#ffFire1)" filter="url(#ffGlow)"/>
+
+  <!-- Inner flame -->
+  <path d="M200,100 C208,125 225,138 232,158 C240,178 235,198 222,210 C228,192 222,178 212,170 C218,185 212,205 200,215 C188,205 182,185 188,170 C178,178 172,192 178,210 C165,198 160,178 168,158 C175,138 192,125 200,100Z" fill="url(#ffFire2)" filter="url(#ffInnerGlow)"/>
+
+  <!-- Core flame - white hot -->
+  <path d="M200,155 C205,168 213,175 215,185 C217,195 213,205 205,210 C208,200 205,192 200,188 C195,192 192,200 195,210 C187,205 183,195 185,185 C187,175 195,168 200,155Z" fill="#fff9e0" opacity="0.95"/>
+
+  <!-- Diamond/gem shapes decorative -->
+  <polygon points="200,270 218,290 200,310 182,290" fill="#ffcc00" opacity="0.7" filter="url(#ffInnerGlow)"/>
+  <polygon points="155,275 168,290 155,305 142,290" fill="#ff6600" opacity="0.5"/>
+  <polygon points="245,275 258,290 245,305 232,290" fill="#ff6600" opacity="0.5"/>
+
+  <!-- FREE FIRE text -->
+  <text x="200" y="345" text-anchor="middle" font-family="'Arial Black', 'Impact', sans-serif" font-weight="900" font-size="38" fill="url(#ffOrangeText)" letter-spacing="2" filter="url(#ffInnerGlow)">FREE FIRE</text>
+  <!-- Text shadow/outline -->
+  <text x="200" y="345" text-anchor="middle" font-family="'Arial Black', 'Impact', sans-serif" font-weight="900" font-size="38" fill="none" stroke="#ff4400" stroke-width="1" letter-spacing="2" opacity="0.8">FREE FIRE</text>
+
+  <!-- Tagline -->
+  <text x="200" y="370" text-anchor="middle" font-family="'Arial', sans-serif" font-weight="600" font-size="13" fill="#ff6600" letter-spacing="4" opacity="0.8">DIAMONDS</text>
+</svg>

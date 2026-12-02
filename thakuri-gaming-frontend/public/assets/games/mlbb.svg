@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <linearGradient id="mlBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#05050a"/>
+      <stop offset="100%" stop-color="#070f20"/>
+    </linearGradient>
+    <linearGradient id="mlBlue" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00d4ff"/>
+      <stop offset="100%" stop-color="#0055cc"/>
+    </linearGradient>
+    <linearGradient id="mlGold" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffe566"/>
+      <stop offset="50%" stop-color="#f7c410"/>
+      <stop offset="100%" stop-color="#b8860b"/>
+    </linearGradient>
+    <linearGradient id="mlRed" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff3366"/>
+      <stop offset="100%" stop-color="#cc0022"/>
+    </linearGradient>
+    <linearGradient id="mlTextGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00d4ff"/>
+      <stop offset="50%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#00d4ff"/>
+    </linearGradient>
+    <filter id="mlGlow">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="mlGlow2">
+      <feGaussianBlur stdDeviation="2" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <!-- Background -->
+  <rect width="400" height="400" rx="28" fill="url(#mlBg)"/>
+  <!-- Border -->
+  <rect width="400" height="400" rx="28" fill="none" stroke="#00aaff" stroke-width="2.5" stroke-opacity="0.5"/>
+
+  <!-- Outer shield/emblem -->
+  <path d="M200,45 L310,110 L310,220 C310,285 200,330 200,330 C200,330 90,285 90,220 L90,110 Z" fill="none" stroke="url(#mlGold)" stroke-width="3.5" filter="url(#mlGlow)"/>
+
+  <!-- Inner shield -->
+  <path d="M200,70 L290,125 L290,215 C290,268 200,308 200,308 C200,308 110,268 110,215 L110,125 Z" fill="#070f20" stroke="#003366" stroke-width="1.5"/>
+
+  <!-- Crossed swords / bang bang emblem -->
+  <!-- Sword 1 (top-left to bottom-right) -->
+  <line x1="135" y1="130" x2="265" y2="270" stroke="url(#mlBlue)" stroke-width="8" stroke-linecap="round" filter="url(#mlGlow2)"/>
+  <!-- Sword 1 crossguard -->
+  <rect x="123" y="142" width="40" height="10" rx="4" fill="url(#mlGold)" transform="rotate(45,143,147)"/>
+  <!-- Sword 2 (top-right to bottom-left) -->
+  <line x1="265" y1="130" x2="135" y2="270" stroke="url(#mlRed)" stroke-width="8" stroke-linecap="round" filter="url(#mlGlow2)"/>
+  <!-- Sword 2 crossguard -->
+  <rect x="237" y="142" width="40" height="10" rx="4" fill="url(#mlGold)" transform="rotate(-45,257,147)"/>
+
+  <!-- Center shield emblem circle -->
+  <circle cx="200" cy="200" r="30" fill="#070f20" stroke="url(#mlGold)" stroke-width="3" filter="url(#mlGlow2)"/>
+  <!-- ML logo center -->
+  <text x="200" y="207" text-anchor="middle" font-family="'Arial Black', sans-serif" font-weight="900" font-size="22" fill="url(#mlGold)">ML</text>
+
+  <!-- Stars on shield corners -->
+  <polygon points="150,105 154,115 165,115 156,122 159,133 150,126 141,133 144,122 135,115 146,115" fill="#f7c410" opacity="0.8" transform="scale(0.7) translate(65,55)"/>
+  <polygon points="250,105 254,115 265,115 256,122 259,133 250,126 241,133 244,122 235,115 246,115" fill="#f7c410" opacity="0.8" transform="scale(0.7) translate(-10,55)"/>
+
+  <!-- MOBILE LEGENDS text -->
+  <text x="200" y="352" text-anchor="middle" font-family="'Arial Black', 'Impact', sans-serif" font-weight="900" font-size="22" fill="url(#mlTextGrad)" letter-spacing="1" filter="url(#mlGlow2)">MOBILE LEGENDS</text>
+
+  <!-- Bang Bang tagline -->
+  <text x="200" y="378" text-anchor="middle" font-family="'Arial Black', sans-serif" font-weight="900" font-size="15" fill="#f7c410" letter-spacing="6">BANG BANG</text>
+</svg>
