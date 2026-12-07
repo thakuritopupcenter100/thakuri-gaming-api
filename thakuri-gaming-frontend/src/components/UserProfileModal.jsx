@@ -11,6 +11,7 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
   const [loading, setLoading] = useState(true)
   const [selectedOrder, setSelectedOrder] = useState(null)
   const [replyText, setReplyText] = useState('')
+  const [sendingReply, setSendingReply] = useState(false)
   const [wsConnected, setWsConnected] = useState(false)
   const wsRef = useRef(null)
 
@@ -29,10 +30,11 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
           const appendMsg = (order) => {
             if (order.id !== data.orderId) return order
             const existing = Array.isArray(order.messages) ? order.messages : []
+            const alreadyExists = data.message._id && existing.some(m => m._id === data.message._id)
             return {
               ...order,
               admin_notes: data.admin_notes !== undefined ? data.admin_notes : order.admin_notes,
-              messages: [...existing, data.message],
+              messages: alreadyExists ? existing : [...existing, data.message],
             }
           }
           setOrders(prev => prev.map(appendMsg))
@@ -55,17 +57,25 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
     }
   }, [currentUser])
 
-  function handleSendCustomerMessage(e) {
+  async function handleSendCustomerMessage(e) {
     e.preventDefault()
-    if (!selectedOrder) return
+    if (!selectedOrder || sendingReply) return
     const trimmed = replyText.trim()
     if (!trimmed) return
-    if (!wsRef.current || !wsRef.current.isConnected()) {
-      showToast('Connecting to live chat... please try again.', 'error')
-      return
-    }
-    if (wsRef.current.sendOrderMessage(selectedOrder.id, trimmed)) {
-      setReplyText('')
+    setSendingReply(true)
+    try {
+      const { data } = await ordersAPI.sendMessage(selectedOrder.id, trimmed)
+      if (data.success && data.order) {
+        setOrders(prev => prev.map(o => o.id === selectedOrder.id ? { ...o, ...data.order } : o))
+        setSelectedOrder(prev => (prev && prev.id === selectedOrder.id ? { ...prev, ...data.order } : prev))
+        setReplyText('')
+      } else {
+        showToast(data.error || 'Failed to send message.', 'error')
+      }
+    } catch (err) {
+      showToast(err.response?.data?.error || 'Failed to send message.', 'error')
+    } finally {
+      setSendingReply(false)
     }
   }
 
@@ -153,6 +163,11 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: 2 }}>
                       <span style={{ fontFamily: 'monospace', color: 'var(--primary-cyan)' }}>#{o.id}</span> • Player: <span style={{ fontFamily: 'monospace' }}>{o.player_id}</span>
                     </div>
+                    {o.admin_notes && (
+                      <div style={{ fontSize: '0.74rem', color: 'var(--accent-gold)', marginTop: 3 }}>
+                        💬 Admin: {o.admin_notes}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div style={{ textAlign: 'right', flexShrink: 0 }}>
@@ -227,9 +242,9 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
               ))}
             </div>
 
-            {/* Payment Verification Status */}
-            {selectedOrder.payment_method !== 'wallet' && (
-              <div style={{ marginBottom: 14 }}>
+            {/* Payment & Supplier Verification Status */}
+            <div style={{ marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {selectedOrder.payment_method !== 'wallet' && (
                 <div style={{
                   background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)',
                   borderRadius: 'var(--radius-sm)', padding: '10px 12px',
@@ -237,11 +252,29 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
                 }}>
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase' }}>🔍 Payment Status</span>
                   <span className={`status-badge status-${selectedOrder.payment_verified === 'verified' ? 'completed' : selectedOrder.payment_verified === 'rejected' ? 'cancelled' : 'pending'}`}>
-                    {selectedOrder.payment_verified === 'verified' ? '✅ Verified' : selectedOrder.payment_verified === 'rejected' ? '❌ Rejected' : '⏳ Unverified'}
+                    {selectedOrder.payment_verified === 'verified'
+                      ? `✅ Verified${selectedOrder.paid_amount != null ? ` (Rs. ${selectedOrder.paid_amount})` : ''}`
+                      : selectedOrder.payment_verified === 'rejected'
+                        ? '❌ Rejected'
+                        : '⏳ Payment Pending'}
                   </span>
                 </div>
-              </div>
-            )}
+              )}
+              {(selectedOrder.supplier_status || selectedOrder.status === 'processing' || selectedOrder.status === 'completed') && (
+                <div style={{
+                  background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-sm)', padding: '10px 12px',
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+                }}>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase' }}>🚀 Supplier Top-Up</span>
+                  <span className={`status-badge status-${selectedOrder.supplier_status === 'SUCCESS' ? 'completed' : 'pending'}`}>
+                    {selectedOrder.supplier_status === 'SUCCESS'
+                      ? `✅ ${selectedOrder.supplier_status}`
+                      : selectedOrder.supplier_status || '⏳ Awaiting Dispatch'}
+                  </span>
+                </div>
+              )}
+            </div>
 
             {/* Payment Proof Screenshot */}
             {selectedOrder.screenshot_path && (
@@ -294,7 +327,7 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
                     padding: '6px 10px',
                   }}>
                     <div style={{ fontSize: '0.68rem', color: m.sender === 'admin' ? 'var(--accent-gold)' : 'var(--primary-cyan)', fontWeight: 700, marginBottom: 2 }}>
-                      {m.sender === 'admin' ? '🛡️ Admin' : '👤 You'}
+                      {m.sender === 'admin' ? '🛡️ Admin' : `👤 ${m.sender_name || currentUser?.name || 'Customer'}`}
                     </div>
                     <div style={{ fontSize: '0.84rem', color: 'var(--text-white)', lineHeight: 1.4, wordBreak: 'break-word' }}>
                       {m.text}
@@ -310,8 +343,8 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
                   onChange={e => setReplyText(e.target.value)}
                   style={{ flex: 1, fontSize: '0.85rem', padding: '8px 10px' }}
                 />
-                <button type="submit" className="btn btn-primary btn-sm" disabled={!wsConnected || !replyText.trim()}>
-                  Send
+                <button type="submit" className="btn btn-primary btn-sm" disabled={sendingReply || !replyText.trim()}>
+                  {sendingReply ? '⏳' : 'Send'}
                 </button>
               </form>
             </div>

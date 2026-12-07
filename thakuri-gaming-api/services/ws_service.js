@@ -81,50 +81,46 @@ function broadcastOrderUpdate(order) {
     }
 }
 
-async function handleOrderMessage(ws, data) {
-    const orderId = typeof data.orderId === 'string' ? data.orderId.trim() : '';
-    const text = typeof data.text === 'string' ? data.text.trim() : '';
+async function saveAndBroadcastOrderMessage({ orderId, text, user }) {
+    const cleanOrderId = typeof orderId === 'string' ? orderId.trim() : '';
+    const cleanText = typeof text === 'string' ? text.trim() : '';
 
-    if (!orderId || !text) {
-        sendJson(ws, { type: 'error', error: 'Order ID and message text are required.' });
-        return;
+    if (!cleanOrderId || !cleanText) {
+        return { ok: false, status: 400, error: 'Order ID and message text are required.' };
     }
-    if (text.length > 1000) {
-        sendJson(ws, { type: 'error', error: 'Message is too long (max 1000 characters).' });
-        return;
+    if (cleanText.length > 1000) {
+        return { ok: false, status: 400, error: 'Message is too long (max 1000 characters).' };
     }
 
-    const order = await Order.findOne({ id: orderId });
+    const order = await Order.findOne({ id: cleanOrderId });
     if (!order) {
-        sendJson(ws, { type: 'error', error: 'Order not found.' });
-        return;
+        return { ok: false, status: 404, error: 'Order not found.' };
     }
 
-    const isAdmin = ws.user.role === 'admin';
-    if (!isAdmin && Number(order.user_id) !== Number(ws.user.id)) {
-        sendJson(ws, { type: 'error', error: 'Access denied for this order.' });
-        return;
+    const isAdmin = user?.role === 'admin';
+    if (!isAdmin && Number(order.user_id) !== Number(user?.id)) {
+        return { ok: false, status: 403, error: 'Access denied for this order.' };
     }
 
     const sender = isAdmin ? 'admin' : 'customer';
     const senderName = isAdmin
-        ? (ws.user.name || 'Admin')
-        : (ws.user.name || order.user_name || 'Customer');
+        ? (user.name || 'Admin')
+        : (user.name || order.user_name || 'Customer');
 
     const newMessage = {
         sender,
         sender_name: senderName,
-        text,
+        text: cleanText,
         created_at: new Date()
     };
 
     const updateSet = { updated_at: new Date() };
     if (isAdmin) {
-        updateSet.admin_notes = text;
+        updateSet.admin_notes = cleanText;
     }
 
     const updated = await Order.findOneAndUpdate(
-        { id: orderId },
+        { id: cleanOrderId },
         {
             $push: { messages: newMessage },
             $set: updateSet
@@ -133,7 +129,20 @@ async function handleOrderMessage(ws, data) {
     ).lean();
 
     const savedMessage = updated.messages[updated.messages.length - 1] || newMessage;
-    broadcastOrderMessage(orderId, order.user_id, savedMessage, updated.admin_notes);
+    broadcastOrderMessage(cleanOrderId, order.user_id, savedMessage, updated.admin_notes);
+
+    return { ok: true, message: savedMessage, order: updated };
+}
+
+async function handleOrderMessage(ws, data) {
+    const result = await saveAndBroadcastOrderMessage({
+        orderId: data.orderId,
+        text: data.text,
+        user: ws.user
+    });
+    if (!result.ok) {
+        sendJson(ws, { type: 'error', error: result.error });
+    }
 }
 
 function initWebSocket(server) {
@@ -210,4 +219,4 @@ function initWebSocket(server) {
     return wss;
 }
 
-module.exports = { initWebSocket, broadcastOrderMessage, broadcastOrderUpdate };
+module.exports = { initWebSocket, broadcastOrderMessage, broadcastOrderUpdate, saveAndBroadcastOrderMessage };

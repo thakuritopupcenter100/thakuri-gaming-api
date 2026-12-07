@@ -3,10 +3,10 @@ const http = require('node:http');
 const cors = require('cors');
 const path = require('node:path');
 const fs = require('node:fs');
-require('dotenv').config();
+require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 // Initialize MongoDB connection
-const { connectDB, SiteSettings } = require('./database/db');
+const { connectDB, SiteSettings, mongoose } = require('./database/db');
 const { initWebSocket } = require('./services/ws_service');
 
 const authRoutes = require('./routes/auth');
@@ -18,6 +18,20 @@ const adminRoutes = require('./routes/admin');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// Trust first reverse proxy (Nginx / Cloudflare / Render / Railway) for HTTPS & accurate rate-limit IPs
+app.set('trust proxy', 1);
+
+// Basic Security Headers
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (process.env.NODE_ENV === 'production') {
+        res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+});
+
 // Security & Parsing Middleware
 const envOrigins = (process.env.FRONTEND_URL || '')
     .split(',')
@@ -25,6 +39,8 @@ const envOrigins = (process.env.FRONTEND_URL || '')
     .filter(Boolean);
 
 const allowedOrigins = [
+    'https://thakuritopupcenter100.com',
+    'https://www.thakuritopupcenter100.com',
     'http://localhost:3000',
     'http://localhost:3001',
     'http://localhost:5173',
@@ -72,6 +88,16 @@ app.use('/api/games', gamesRoutes);
 app.use('/api/orders', ordersRoutes);
 app.use('/api/payment', paymentRoutes);
 app.use('/api/admin', adminRoutes);
+
+// Health Check Endpoint (verifies server & MongoDB connection without exposing credentials)
+app.get('/api/health', (req, res) => {
+    const dbReady = mongoose.connection.readyState === 1;
+    res.status(dbReady ? 200 : 503).json({
+        success: dbReady,
+        status: dbReady ? 'connected' : 'disconnected',
+        database: dbReady ? mongoose.connection.name : null
+    });
+});
 
 // Public Site Config / Contact details
 app.get('/api/info', async (req, res) => {

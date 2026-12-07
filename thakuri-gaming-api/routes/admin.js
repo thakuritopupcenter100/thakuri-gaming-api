@@ -16,7 +16,7 @@ const {
 } = require('../database/db');
 const { adminMiddleware, generateToken } = require('../services/auth_service');
 const supplierService = require('../services/supplier_service');
-const { broadcastOrderUpdate } = require('../services/ws_service');
+const { broadcastOrderUpdate, broadcastOrderMessage, saveAndBroadcastOrderMessage } = require('../services/ws_service');
 const { ALLOWED_PAYMENT_METHODS, normalizeTransactionCode } = require('../services/payment_verification_service');
 const { sortGamePackages } = require('../utils/packageSort');
 
@@ -169,8 +169,9 @@ router.get('/orders', async (req, res) => {
             query.user_id = Number(user_id) || user_id;
         }
 
-        if (search) {
-            const regex = new RegExp(search.trim(), 'i');
+        if (search && search.trim()) {
+            const escapedSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const regex = new RegExp(escapedSearch, 'i');
             query.$or = [
                 { id: regex },
                 { player_id: regex },
@@ -181,7 +182,7 @@ router.get('/orders', async (req, res) => {
         }
 
 
-        const orders = await Order.find(query).sort({ created_at: -1 }).lean();
+        const orders = await Order.find(query).select('+account_password').sort({ created_at: -1 }).lean();
         res.json({ success: true, orders });
     } catch (err) {
         console.error('Admin orders error:', err);
@@ -193,7 +194,13 @@ router.get('/orders', async (req, res) => {
 router.put('/orders/:id/verify-payment', async (req, res) => {
     try {
         const orderId = req.params.id;
-        const { action, verification_note, next_status, received_amount } = req.body || {};
+        const {
+            action,
+            verification_note,
+            received_amount,
+            confirmed_transaction_code,
+            confirmed_money_received
+        } = req.body || {};
 
         if (!['verify', 'reject'].includes(action)) {
             return res.status(400).json({
@@ -218,39 +225,64 @@ router.put('/orders/:id/verify-payment', async (req, res) => {
                 });
             }
 
-            const expectedAmount = Number(order.expected_amount ?? order.price);
-            if (received_amount !== undefined && received_amount !== null && received_amount !== '') {
-                const paidAmount = Number(received_amount);
-                if (!Number.isFinite(paidAmount) || paidAmount <= 0) {
-                    return res.status(400).json({
-                        success: false,
-                        error: 'Received amount must be a valid positive number.'
-                    });
-                }
-                if (paidAmount < expectedAmount) {
-                    return res.status(400).json({
-                        success: false,
-                        error: `Underpayment detected: received NPR ${paidAmount}, expected NPR ${expectedAmount}.`
-                    });
-                }
-                if (paidAmount > expectedAmount) {
-                    return res.status(400).json({
-                        success: false,
-                        error: `Overpayment detected: received NPR ${paidAmount}, expected NPR ${expectedAmount}.`
-                    });
-                }
-                order.paid_amount = paidAmount;
-            } else {
-                order.paid_amount = expectedAmount;
+            if (confirmed_money_received !== true) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Explicit confirmation that real money was received in your account is required.'
+                });
             }
 
-            const normalizedTxn = normalizeTransactionCode(order.transaction_code_normalized || order.transaction_code);
-            if (normalizedTxn) {
+            const expectedAmount = Number(order.expected_amount ?? order.price);
+            if (received_amount === undefined || received_amount === null || received_amount === '') {
+                return res.status(400).json({
+                    success: false,
+                    error: `Actual received amount (NPR ${expectedAmount}) is required.`
+                });
+            }
+
+            const paidAmount = Number(received_amount);
+            if (!Number.isFinite(paidAmount) || paidAmount <= 0) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Received amount must be a valid positive number.'
+                });
+            }
+            if (paidAmount < expectedAmount) {
+                return res.status(400).json({
+                    success: false,
+                    error: `Underpayment detected: received NPR ${paidAmount}, expected NPR ${expectedAmount}.`
+                });
+            }
+            if (paidAmount > expectedAmount) {
+                return res.status(400).json({
+                    success: false,
+                    error: `Overpayment detected: received NPR ${paidAmount}, expected NPR ${expectedAmount}.`
+                });
+            }
+
+            const normalizedOrderTxn = normalizeTransactionCode(order.transaction_code_normalized || order.transaction_code);
+            const normalizedConfirmedTxn = normalizeTransactionCode(confirmed_transaction_code);
+            if (!normalizedConfirmedTxn) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Confirmed transaction reference is required.'
+                });
+            }
+            if (normalizedOrderTxn && normalizedConfirmedTxn !== normalizedOrderTxn) {
+                return res.status(400).json({
+                    success: false,
+                    error: `Transaction reference mismatch: entered '${normalizedConfirmedTxn}', expected '${normalizedOrderTxn}'.`
+                });
+            }
+
+            const txnToCheck = normalizedOrderTxn || normalizedConfirmedTxn;
+            if (txnToCheck) {
                 const duplicateOrder = await Order.findOne({
                     id: { $ne: order.id },
                     $or: [
-                        { transaction_code_normalized: normalizedTxn },
-                        { transaction_code: order.transaction_code }
+                        { transaction_code_normalized: txnToCheck },
+                        { confirmed_transaction_code: txnToCheck },
+                        { transaction_code: order.transaction_code || txnToCheck }
                     ],
                     status: { $ne: 'cancelled' },
                     payment_verified: { $ne: 'rejected' }
@@ -259,12 +291,14 @@ router.put('/orders/:id/verify-payment', async (req, res) => {
                 if (duplicateOrder) {
                     return res.status(400).json({
                         success: false,
-                        error: `Duplicate transaction detected: '${order.transaction_code}' is already used in Order #${duplicateOrder.id}.`
+                        error: `Duplicate transaction detected: '${txnToCheck}' is already used in Order #${duplicateOrder.id}.`
                     });
                 }
-                order.transaction_code_normalized = normalizedTxn;
+                order.transaction_code_normalized = txnToCheck;
             }
 
+            order.paid_amount = paidAmount;
+            order.confirmed_transaction_code = normalizedConfirmedTxn;
             order.payment_verified = 'verified';
             order.verified_by = verifier;
             order.verified_at = now;
@@ -272,11 +306,11 @@ router.put('/orders/:id/verify-payment', async (req, res) => {
                 order.verification_note = verification_note;
                 order.admin_notes = verification_note;
             }
-            const allowedNext = ['processing', 'completed'];
-            if (next_status && allowedNext.includes(next_status)) {
-                order.status = next_status;
-            } else if (order.status === 'pending') {
+            // If order was already in 'processing', verifying payment marks it 'completed'; otherwise move to 'processing'
+            if (order.status === 'processing') {
                 order.status = 'completed';
+            } else if (order.status === 'pending' || order.status === 'cancelled') {
+                order.status = 'processing';
             }
         } else {
             order.payment_verified = 'rejected';
@@ -286,10 +320,23 @@ router.put('/orders/:id/verify-payment', async (req, res) => {
             order.verification_note = note;
             order.admin_notes = note;
             order.status = 'cancelled';
+            order.messages.push({
+                sender: 'admin',
+                sender_name: verifier,
+                text: note,
+                created_at: now
+            });
         }
 
         order.updated_at = now;
         await order.save();
+
+        if (action === 'reject') {
+            const savedMsg = order.messages[order.messages.length - 1];
+            if (savedMsg) {
+                broadcastOrderMessage(order.id, order.user_id, savedMsg.toObject ? savedMsg.toObject() : savedMsg, order.admin_notes);
+            }
+        }
 
         if (action === 'verify' && !order.supplier_order_id) {
             try {
@@ -329,6 +376,26 @@ router.put('/orders/:id/status', async (req, res) => {
             return res.status(400).json({ success: false, error: 'Invalid status value.' });
         }
 
+        const existingOrder = await Order.findOne({ id: orderId }).lean();
+        if (!existingOrder) {
+            return res.status(404).json({ success: false, error: 'Order not found.' });
+        }
+
+        if (status === 'completed') {
+            if (existingOrder.payment_verified !== 'verified') {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Cannot mark order as completed before payment is verified. Please confirm money received first.'
+                });
+            }
+            if (existingOrder.supplier_status !== 'SUCCESS') {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Cannot mark order as completed before supplier top-up succeeds. Please dispatch to supplier first.'
+                });
+            }
+        }
+
         const updateData = {
             status,
             updated_at: new Date()
@@ -352,6 +419,54 @@ router.put('/orders/:id/status', async (req, res) => {
     } catch (err) {
         console.error('Update order status error:', err);
         res.status(500).json({ success: false, error: 'Failed to update order status' });
+    }
+});
+
+// Send Admin Reply to Order (HTTP REST + WebSocket broadcast)
+router.post('/orders/:id/reply', async (req, res) => {
+    try {
+        const orderId = req.params.id;
+        const { text, status, reject_payment } = req.body || {};
+
+        const result = await saveAndBroadcastOrderMessage({
+            orderId,
+            text,
+            user: req.user
+        });
+
+        if (!result.ok) {
+            return res.status(result.status || 400).json({ success: false, error: result.error });
+        }
+
+        let finalOrder = result.order;
+
+        if (reject_payment || (status && ['pending', 'processing', 'failed', 'cancelled'].includes(status))) {
+            const updateFields = { updated_at: new Date() };
+            if (reject_payment) {
+                updateFields.payment_verified = 'rejected';
+                updateFields.verified_by = req.user?.name || 'Admin';
+                updateFields.verified_at = new Date();
+                updateFields.verification_note = result.message.text;
+                updateFields.status = status || 'cancelled';
+            } else if (status) {
+                updateFields.status = status;
+            }
+            finalOrder = await Order.findOneAndUpdate(
+                { id: orderId },
+                { $set: updateFields },
+                { returnDocument: 'after' }
+            ).lean();
+            broadcastOrderUpdate(finalOrder);
+        }
+
+        res.json({
+            success: true,
+            message: result.message,
+            order: finalOrder
+        });
+    } catch (err) {
+        console.error('Admin order reply error:', err);
+        res.status(500).json({ success: false, error: 'Failed to send reply.' });
     }
 });
 
@@ -391,8 +506,18 @@ router.post('/orders/:id/dispatch-supplier', async (req, res) => {
             return res.status(404).json({ success: false, error: 'Order not found.' });
         }
 
+        if (order.payment_verified !== 'verified') {
+            return res.status(400).json({
+                success: false,
+                error: 'Cannot dispatch to supplier before payment is verified and money receipt is confirmed.'
+            });
+        }
+
         const result = await supplierService.dispatchOrder(order);
         const updated = await Order.findOne({ id: orderId }).lean();
+        if (updated) {
+            broadcastOrderUpdate(updated);
+        }
 
         res.json({
             success: result.success,
@@ -484,7 +609,7 @@ router.put('/games/:id', async (req, res) => {
         const updated = await Game.findOneAndUpdate(
             { id: id },
             { $set: updateData },
-            { new: true }
+            { returnDocument: 'after' }
         ).lean();
 
         res.json({ success: true, message: 'Game updated successfully!', game: updated });
@@ -551,7 +676,7 @@ router.put('/packages/:id', async (req, res) => {
         const updated = await Package.findOneAndUpdate(
             { id: id },
             { $set: updateData },
-            { new: true }
+            { returnDocument: 'after' }
         ).lean();
 
         res.json({ success: true, message: 'Package updated successfully!', package: updated });
@@ -605,21 +730,50 @@ router.get('/users', async (req, res) => {
 router.put('/users/:id/balance', async (req, res) => {
     try {
         const userId = Number(req.params.id);
-        const { amount, action } = req.body; // action: 'add' or 'set'
+        if (!Number.isInteger(userId) || userId <= 0) {
+            return res.status(400).json({ success: false, error: 'Invalid user ID.' });
+        }
+
+        const { amount, action } = req.body || {}; // action: 'add' or 'set'
+        if (!['add', 'set'].includes(action)) {
+            return res.status(400).json({ success: false, error: 'Invalid action. Must be "add" or "set".' });
+        }
+
+        if (
+            amount === undefined ||
+            amount === null ||
+            amount === '' ||
+            typeof amount === 'boolean' ||
+            (typeof amount === 'string' && amount.trim() === '')
+        ) {
+            return res.status(400).json({ success: false, error: 'Valid numeric amount is required.' });
+        }
+
+        const numericAmount = Number(amount);
+        if (!Number.isFinite(numericAmount) || numericAmount < 0) {
+            return res.status(400).json({ success: false, error: 'Amount must be a non-negative finite number.' });
+        }
+        if (action === 'add' && numericAmount === 0) {
+            return res.status(400).json({ success: false, error: 'Amount to add must be greater than 0.' });
+        }
 
         let updated;
         if (action === 'add') {
             updated = await User.findOneAndUpdate(
                 { id: userId },
-                { $inc: { wallet_balance: Number(amount) } },
-                { new: true }
+                { $inc: { wallet_balance: numericAmount } },
+                { returnDocument: 'after' }
             );
         } else {
             updated = await User.findOneAndUpdate(
                 { id: userId },
-                { $set: { wallet_balance: Number(amount) } },
-                { new: true }
+                { $set: { wallet_balance: numericAmount } },
+                { returnDocument: 'after' }
             );
+        }
+
+        if (!updated) {
+            return res.status(404).json({ success: false, error: 'User not found.' });
         }
 
         res.json({
@@ -690,7 +844,7 @@ router.post('/payment-accounts/:id/qr', qrUpload.single('qr'), async (req, res) 
                 $set: { qr_image: qrPath },
                 $setOnInsert: { id, title: id.toUpperCase(), is_active: 1 }
             },
-            { new: true, upsert: true }
+            { returnDocument: 'after', upsert: true }
         ).lean();
 
         res.json({
@@ -720,7 +874,7 @@ router.put('/payment-accounts/:id', async (req, res) => {
         const updated = await PaymentAccount.findOneAndUpdate(
             { id: id },
             { $set: updateData },
-            { new: true, upsert: true }
+            { returnDocument: 'after', upsert: true }
         ).lean();
 
         res.json({ success: true, message: 'Payment method updated!', account: updated });

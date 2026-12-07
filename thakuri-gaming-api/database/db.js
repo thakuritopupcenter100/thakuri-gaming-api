@@ -1,7 +1,7 @@
 ﻿const mongoose = require('mongoose');
 const crypto = require('node:crypto');
 const path = require('node:path');
-require('dotenv').config();
+require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 
 const {
     Counter,
@@ -16,7 +16,6 @@ const {
 } = require('./models');
 
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/thakuri_gaming';
-console.log(MONGODB_URI)
 let isConnected = false;
 
 // Password hashing helpers
@@ -35,11 +34,21 @@ async function connectDB(customUri) {
         return;
     }
 
-    const uri = customUri || process.env.MONGODB_URI || MONGODB_URI;
+    let uri = customUri || process.env.MONGODB_URI || MONGODB_URI;
+    const dbPassword = process.env.DB_PASSWORD || process.env.MONGODB_PASSWORD || process.env.MONGO_PASSWORD;
+    if (uri.includes('<db_password>') && dbPassword) {
+        uri = uri.replace('<db_password>', encodeURIComponent(dbPassword));
+    }
+
+    if (uri.includes('<db_password>')) {
+        const err = new Error('MongoDB Atlas password placeholder <db_password> has not been replaced. Set DB_PASSWORD in your local environment or update MONGODB_URI in .env.');
+        console.error(`⚠️ MongoDB Connection Error: ${err.message}`);
+        throw err;
+    }
 
     try {
         await mongoose.connect(uri, {
-            serverSelectionTimeoutMS: 5000
+            serverSelectionTimeoutMS: 10000
         });
         isConnected = true;
         console.log(`🍃 Connected to MongoDB: ${uri.replace(/\/\/([^:]+):([^@]+)@/, '//***:***@')}`);

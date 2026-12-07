@@ -7,7 +7,7 @@ export default function AdminSettings() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const { showToast } = useToast()
-  const token = localStorage.getItem('tk_token')
+  const token = localStorage.getItem('tk_admin_token')
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
 
   useEffect(() => { fetchData() }, [])

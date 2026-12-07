@@ -3,7 +3,7 @@ import { useToast } from '../context/ToastContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { paymentAPI, ordersAPI } from '../services/api.js'
 import { getGameLogo } from '../utils/gameLogos.js'
-import { sortGamePackages } from '../utils/packageSort.js'
+import { sortGamePackages, splitFreeFirePackages } from '../utils/packageSort.js'
 
 const PAYMENT_METHODS = [
   {
@@ -38,8 +38,10 @@ export default function TopupModal({ game, onClose }) {
   const [paymentAccounts, setPaymentAccounts] = useState([])
   const [playerID, setPlayerID] = useState('')
   const [serverID, setServerID] = useState('')
-  const [customerName, setCustomerName] = useState('')
-  const [customerPhone, setCustomerPhone] = useState('')
+  const [robloxPassword, setRobloxPassword] = useState('')
+  const [showRobloxPassword, setShowRobloxPassword] = useState(false)
+  const [customerEmail, setCustomerEmail] = useState('')
+  const [robloxStep, setRobloxStep] = useState(1)
   const [txCode, setTxCode] = useState('')
   const [screenshot, setScreenshot] = useState(null)
   const [screenshotPreview, setScreenshotPreview] = useState(null)
@@ -51,6 +53,11 @@ export default function TopupModal({ game, onClose }) {
   const { currentUser } = useAuth()
 
   const sortedPackages = sortGamePackages(game, game?.packages)
+  const isFreeFire = game?.slug === 'free-fire' || /free\s*fire/i.test(game?.name || '')
+  const isRoblox = game?.slug === 'roblox' || /roblox/i.test(game?.name || '')
+  const { mainPackages, levelUpPackages, membershipPackages } = isFreeFire
+    ? splitFreeFirePackages(sortedPackages)
+    : { mainPackages: sortedPackages, levelUpPackages: [], membershipPackages: [] }
 
   useEffect(() => {
     if (sortedPackages.length > 0) {
@@ -59,8 +66,40 @@ export default function TopupModal({ game, onClose }) {
         : null
       setSelectedPackage(preselected || sortedPackages[0])
     }
+    setRobloxStep(1)
+    setRobloxPassword('')
+    setShowRobloxPassword(false)
+    setCustomerEmail('')
     fetchPaymentAccounts()
   }, [game])
+
+  function handleRobloxNext() {
+    if (robloxStep === 1) {
+      const cleanUser = playerID.trim()
+      if (!cleanUser) {
+        showToast('Roblox Username is required', 'warning')
+        return
+      }
+      if (!/^[a-zA-Z0-9_]{3,20}$/.test(cleanUser)) {
+        showToast('Enter a valid Roblox Username (3–20 letters, numbers, or _)', 'warning')
+        return
+      }
+      if (!robloxPassword.trim()) {
+        showToast('Roblox Password is required', 'warning')
+        return
+      }
+      setRobloxStep(2)
+      return
+    }
+    if (robloxStep === 2) {
+      const cleanEmail = customerEmail.trim()
+      if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        showToast('Please enter a valid Gmail / Email address or leave it blank', 'warning')
+        return
+      }
+      setRobloxStep(3)
+    }
+  }
 
   async function fetchPaymentAccounts() {
     try {
@@ -89,6 +128,10 @@ export default function TopupModal({ game, onClose }) {
     e.preventDefault()
     if (!selectedPackage) { showToast('Please select a package', 'warning'); return }
     if (!playerID.trim()) { showToast(`${game.player_id_label || 'Player ID'} is required`, 'warning'); return }
+    if (isRoblox && !robloxPassword.trim()) {
+      showToast('Roblox Password is required', 'warning')
+      return
+    }
     if (game.requires_server_id === 1 && !serverID.trim()) {
       showToast(`${game.server_id_label || 'Server ID / Zone ID'} is required`, 'warning')
       return
@@ -102,8 +145,8 @@ export default function TopupModal({ game, onClose }) {
           package_id: selectedPackage.id,
           player_id: playerID.trim(),
           server_id: game.requires_server_id ? serverID.trim() : null,
-          customer_name: !currentUser ? customerName : undefined,
-          customer_phone: !currentUser ? customerPhone : undefined,
+          ...(isRoblox && robloxPassword.trim() ? { account_password: robloxPassword.trim() } : {}),
+          ...(customerEmail.trim() ? { customer_email: customerEmail.trim() } : {}),
         })
         if (data.success && data.qr_data_url) {
           setKhaltiSession(data)
@@ -132,15 +175,13 @@ export default function TopupModal({ game, onClose }) {
       const formData = new FormData()
       formData.append('game_id', game.id || game.slug)
       formData.append('package_id', selectedPackage.id)
-      formData.append('player_id', playerID)
+      formData.append('player_id', playerID.trim())
       if (game.requires_server_id && serverID) formData.append('server_id', serverID)
+      if (isRoblox && robloxPassword.trim()) formData.append('account_password', robloxPassword.trim())
+      if (customerEmail.trim()) formData.append('customer_email', customerEmail.trim())
       formData.append('payment_method', paymentMethod)
       if (txCode) formData.append('transaction_code', txCode)
       if (screenshot) formData.append('screenshot', screenshot)
-      if (!currentUser) {
-        formData.append('customer_name', customerName)
-        formData.append('customer_phone', customerPhone)
-      }
 
       const { data } = await ordersAPI.create(formData)
       if (data.success) {
@@ -244,12 +285,161 @@ export default function TopupModal({ game, onClose }) {
               </div>
             </div>
 
+            {isRoblox && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 18 }}>
+                {[
+                  { step: 1, label: '1. Account' },
+                  { step: 2, label: '2. Email (Opt.)' },
+                  { step: 3, label: '3. Robux & Pay' },
+                ].map(item => {
+                  const active = robloxStep === item.step
+                  const done = robloxStep > item.step
+                  return (
+                    <div
+                      key={item.step}
+                      style={{
+                        padding: '8px 10px',
+                        borderRadius: 'var(--radius-sm)',
+                        textAlign: 'center',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        border: `1px solid ${active ? 'var(--primary-cyan)' : done ? 'rgba(34,197,94,0.45)' : 'var(--border-color)'}`,
+                        background: active ? 'rgba(0,224,255,0.12)' : done ? 'rgba(34,197,94,0.08)' : 'rgba(255,255,255,0.03)',
+                        color: active ? 'var(--primary-cyan)' : done ? '#22c55e' : 'var(--text-muted)',
+                      }}
+                    >
+                      {done ? '✓ ' : ''}{item.label}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+
+            {isRoblox && robloxStep === 1 && (
+              <div>
+                <h4 style={{ color: 'var(--primary-cyan)', marginBottom: 10, fontSize: '0.85rem', fontWeight: 700, letterSpacing: 1 }}>
+                  STEP 1: ROBLOX USERNAME &amp; PASSWORD
+                </h4>
+                <div className="form-group">
+                  <label className="form-label">Roblox Username *</label>
+                  <input
+                    className="form-input"
+                    type="text"
+                    placeholder={game.player_id_placeholder || 'e.g. ThakuriGamer99'}
+                    value={playerID}
+                    onChange={e => setPlayerID(e.target.value)}
+                    autoFocus
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Roblox Password *</label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      className="form-input"
+                      type={showRobloxPassword ? 'text' : 'password'}
+                      placeholder="Enter your Roblox password"
+                      value={robloxPassword}
+                      onChange={e => setRobloxPassword(e.target.value)}
+                      style={{ paddingRight: 64 }}
+                      autoComplete="new-password"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRobloxPassword(prev => !prev)}
+                      style={{
+                        position: 'absolute',
+                        right: 10,
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--primary-cyan)',
+                        cursor: 'pointer',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {showRobloxPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                  <small style={{ display: 'block', color: 'var(--text-dim)', marginTop: 6, fontSize: '0.78rem' }}>
+                    🔐 Roblox username and password are required to proceed.
+                  </small>
+                </div>
+                <button type="button" className="btn btn-primary" style={{ width: '100%' }} onClick={handleRobloxNext}>
+                  Next: Email (Optional) →
+                </button>
+              </div>
+            )}
+
+            {isRoblox && robloxStep === 2 && (
+              <div>
+                <h4 style={{ color: 'var(--primary-cyan)', marginBottom: 10, fontSize: '0.85rem', fontWeight: 700, letterSpacing: 1 }}>
+                  STEP 2: GMAIL ID / EMAIL ADDRESS (OPTIONAL)
+                </h4>
+                <div className="form-group">
+                  <label className="form-label">Gmail ID / Email Address (Optional for order updates)</label>
+                  <input
+                    className="form-input"
+                    type="email"
+                    placeholder="e.g. gamer@gmail.com (optional)"
+                    value={customerEmail}
+                    onChange={e => setCustomerEmail(e.target.value)}
+                    autoFocus
+                  />
+                  <small style={{ display: 'block', color: 'var(--text-dim)', marginTop: 6, fontSize: '0.78rem' }}>
+                    📧 Used only for order updates. Never enter your Gmail password.
+                  </small>
+                </div>
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <button type="button" className="btn btn-outline" style={{ flex: 1 }} onClick={() => setRobloxStep(1)}>
+                    ← Back
+                  </button>
+                  <button type="button" className="btn btn-primary" style={{ flex: 2 }} onClick={handleRobloxNext}>
+                    Next: Robux Package &amp; Payment →
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(!isRoblox || robloxStep === 3) && (
+              <>
+                {isRoblox && (
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                    padding: '10px 12px',
+                    marginBottom: 14,
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'rgba(255,255,255,0.03)',
+                    border: '1px solid var(--border-color)',
+                    fontSize: '0.82rem'
+                  }}>
+                    <div>
+                      <div>👤 Username: <strong style={{ color: 'var(--primary-cyan)' }}>{playerID.trim()}</strong></div>
+                      {robloxPassword.trim() && (
+                        <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>🔑 Password: ••••••••</div>
+                      )}
+                      {customerEmail.trim() && (
+                        <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>📧 Email: {customerEmail.trim()}</div>
+                      )}
+                    </div>
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => setRobloxStep(1)}>
+                      ✏️ Edit
+                    </button>
+                  </div>
+                )}
+
             {/* Package Selection */}
             <h4 style={{ color: 'var(--primary-cyan)', marginBottom: 10, fontSize: '0.85rem', fontWeight: 700, letterSpacing: 1 }}>
               SELECT PACKAGE
             </h4>
             <div className="packages-grid">
-              {sortedPackages.map(pkg => (
+              {mainPackages.map(pkg => (
                 <div
                   key={pkg.id}
                   className={`package-card ${selectedPackage?.id === pkg.id ? 'selected' : ''}`}
@@ -265,35 +455,115 @@ export default function TopupModal({ game, onClose }) {
               ))}
             </div>
 
-            {/* Player Info */}
-            <h4 style={{ color: 'var(--primary-cyan)', marginBottom: 10, fontSize: '0.85rem', fontWeight: 700, letterSpacing: 1 }}>
-              PLAYER INFORMATION
-            </h4>
-            <div className="form-group">
-              <label className="form-label">{game.player_id_label || 'Player ID'} *</label>
-              <input className="form-input" type="text"
-                placeholder={`Enter your ${game.player_id_label || 'Player ID'}`}
-                value={playerID} onChange={e => setPlayerID(e.target.value)} required />
-            </div>
-            {game.requires_server_id === 1 && (
-              <div className="form-group">
-                <label className="form-label">Server ID / Zone ID *</label>
-                <input className="form-input" type="text" placeholder="Enter Server or Zone ID"
-                  value={serverID} onChange={e => setServerID(e.target.value)} />
+            {isFreeFire && levelUpPackages.length > 0 && (
+              <div style={{ marginTop: 18, marginBottom: 18 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 6 }}>
+                  <h4 style={{ color: 'var(--accent-gold)', margin: 0, fontSize: '0.88rem', fontWeight: 800, letterSpacing: 1 }}>
+                    🔥 LEVEL UP PASS
+                  </h4>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                    Complete Level Up Pass includes all levels from Level 6 to Level 30
+                  </span>
+                </div>
+                <div className="packages-grid">
+                  {levelUpPackages.map(pkg => {
+                    const isComplete = /complete/i.test(pkg.name || '')
+                    return (
+                      <div
+                        key={pkg.id}
+                        className={`package-card ${isComplete ? 'package-card-full' : ''} ${selectedPackage?.id === pkg.id ? 'selected' : ''}`}
+                        onClick={() => setSelectedPackage(pkg)}
+                      >
+                        {pkg.badge && <span className="package-badge-label">{pkg.badge}</span>}
+                        <div className="package-name">{pkg.name}</div>
+                        {isComplete && (
+                          <div style={{ fontSize: '0.74rem', color: 'var(--primary-cyan)', marginBottom: 4 }}>
+                            Includes all levels from Level 6 to Level 30
+                          </div>
+                        )}
+                        <div className="package-price">Rs. {pkg.price}</div>
+                        {pkg.original_price && pkg.original_price > pkg.price && (
+                          <div className="package-orig-price">Rs. {pkg.original_price}</div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
             )}
-            {!currentUser && (
+
+            {isFreeFire && membershipPackages.length > 0 && (
+              <div style={{ marginTop: 18, marginBottom: 18 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 6 }}>
+                  <h4 style={{ color: 'var(--primary-cyan)', margin: 0, fontSize: '0.88rem', fontWeight: 800, letterSpacing: 1 }}>
+                    👑 MEMBERSHIP
+                  </h4>
+                </div>
+                <div className="packages-grid">
+                  {membershipPackages.map(pkg => (
+                    <div
+                      key={pkg.id}
+                      className={`package-card ${selectedPackage?.id === pkg.id ? 'selected' : ''}`}
+                      onClick={() => setSelectedPackage(pkg)}
+                    >
+                      {pkg.badge && <span className="package-badge-label">{pkg.badge}</span>}
+                      <div className="package-name">{pkg.name}</div>
+                      <div className="package-price">Rs. {pkg.price}</div>
+                      {pkg.original_price && pkg.original_price > pkg.price && (
+                        <div className="package-orig-price">Rs. {pkg.original_price}</div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {selectedPackage && (
+              <div style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+                padding: '10px 14px',
+                marginBottom: 18,
+                borderRadius: 'var(--radius-sm)',
+                background: 'rgba(0, 240, 255, 0.06)',
+                border: '1px solid rgba(0, 240, 255, 0.25)',
+                fontSize: '0.86rem'
+              }}>
+                <div>
+                  <span style={{ color: 'var(--text-muted)' }}>Selected: </span>
+                  <strong style={{ color: '#fff' }}>{selectedPackage.name}</strong>
+                  {/complete/i.test(selectedPackage.name || '') && (
+                    <span style={{ color: 'var(--primary-cyan)', marginLeft: 6, fontSize: '0.76rem' }}>
+                      (Includes all levels from Level 6 to Level 30)
+                    </span>
+                  )}
+                </div>
+                <strong style={{ color: 'var(--accent-gold)' }}>Rs. {selectedPackage.price}</strong>
+              </div>
+            )}
+
+            {!isRoblox && (
               <>
+                {/* Player Info */}
+                <h4 style={{ color: 'var(--primary-cyan)', marginBottom: 10, fontSize: '0.85rem', fontWeight: 700, letterSpacing: 1 }}>
+                  PLAYER INFORMATION
+                </h4>
                 <div className="form-group">
-                  <label className="form-label">Your Name</label>
-                  <input className="form-input" type="text" placeholder="Ramesh Thakuri"
-                    value={customerName} onChange={e => setCustomerName(e.target.value)} />
+                  <label className="form-label">{game.player_id_label || 'Player ID'} *</label>
+                  <input className="form-input" type="text"
+                    placeholder={`Enter your ${game.player_id_label || 'Player ID'}`}
+                    value={playerID} onChange={e => setPlayerID(e.target.value)} required />
                 </div>
-                <div className="form-group">
-                  <label className="form-label">Your Phone</label>
-                  <input className="form-input" type="tel" placeholder="98XXXXXXXX"
-                    value={customerPhone} onChange={e => setCustomerPhone(e.target.value)} />
-                </div>
+                {game.requires_server_id === 1 && (
+                  <div className="form-group">
+                    <label className="form-label">Server ID / Zone ID *</label>
+                    <input className="form-input" type="text" placeholder="Enter Server or Zone ID"
+                      value={serverID} onChange={e => setServerID(e.target.value)} />
+                  </div>
+                )}
               </>
             )}
 
@@ -335,7 +605,7 @@ export default function TopupModal({ game, onClose }) {
                 </div>
 
                 <div className="qr-amount-pill">
-                  तिर्नुपर्ने ठ्याक्कै रकम: <strong>NPR {khaltiSession.order.price}</strong>
+                  प्याकेज: <strong>{khaltiSession.order.package_name || selectedPackage?.name}</strong> • तिर्नुपर्ने ठ्याक्कै रकम: <strong>NPR {khaltiSession.order.price}</strong>
                 </div>
 
                 <p className="qr-instructions">
@@ -397,7 +667,7 @@ export default function TopupModal({ game, onClose }) {
                   )}
 
                   <div className="qr-amount-pill">
-                    तिर्नुपर्ने ठ्याक्कै रकम: <strong>NPR {selectedPackage?.price ?? '—'}</strong>
+                    प्याकेज: <strong>{selectedPackage?.name ?? '—'}</strong> • तिर्नुपर्ने ठ्याक्कै रकम: <strong>NPR {selectedPackage?.price ?? '—'}</strong>
                   </div>
 
                   <p className="qr-instructions" style={{ textTransform: 'uppercase', fontWeight: 600, lineHeight: 1.6 }}>
@@ -406,8 +676,6 @@ export default function TopupModal({ game, onClose }) {
                     ) : (
                       <>
                         माथिको <strong>{selectedMethodMeta.label}</strong> स्क्यान गरेर ठ्याक्कै <strong>NPR {selectedPackage?.price ?? '—'}</strong> तिर्नुहोस्। <strong>REMARKS मा आफ्नो NAME राख्नुहोस्।</strong> तल आफ्नो TRANSACTION ID र पेमेन्टको SCREENSHOT अपलोड गर्नुहोस् — भेरिफाई नभएसम्म तपाईँको अर्डर <strong>PENDING</strong> रहनेछ।
-                        <br />
-                        SCAN THE {selectedMethodMeta.label} ABOVE AND PAY EXACT AMOUNT <strong>NPR {selectedPackage?.price ?? '—'}</strong>. <strong>PLEASE WRITE YOUR NAME IN REMARKS.</strong> ENTER YOUR TRANSACTION ID AND UPLOAD YOUR SCREENSHOT BELOW — YOUR ORDER STAYS <strong>PENDING</strong> UNTIL VERIFIED.
                       </>
                     )}
                   </p>
@@ -468,17 +736,27 @@ export default function TopupModal({ game, onClose }) {
                   </div>
                 )}
 
-                <button
-                  type="submit"
-                  className="btn btn-primary submit-payment-btn"
-                  disabled={submitting}
-                >
-                  {submitting
-                    ? (isKhaltiDynamic ? '⏳ Khalti QR बन्दैछ...' : '⏳ पेमेन्ट पठाउँदैछ...')
-                    : isKhaltiDynamic
-                      ? `🟣 Khalti Dynamic QR बनाउनुहोस् — NPR ${selectedPackage?.price ?? '—'}`
-                      : `⚡ पेमेन्ट पठाउनुहोस् — NPR ${selectedPackage?.price ?? '—'}`}
-                </button>
+                <div style={{ display: 'flex', gap: 10 }}>
+                  {isRoblox && (
+                    <button type="button" className="btn btn-outline" onClick={() => setRobloxStep(2)} disabled={submitting}>
+                      ← Back
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className="btn btn-primary submit-payment-btn"
+                    style={{ flex: 1 }}
+                    disabled={submitting}
+                  >
+                    {submitting
+                      ? (isKhaltiDynamic ? '⏳ Khalti QR बन्दैछ...' : '⏳ पेमेन्ट पठाउँदैछ...')
+                      : isKhaltiDynamic
+                        ? `🟣 Khalti Dynamic QR बनाउनुहोस् — NPR ${selectedPackage?.price ?? '—'}`
+                        : `⚡ पेमेन्ट पठाउनुहोस् — NPR ${selectedPackage?.price ?? '—'}`}
+                  </button>
+                </div>
+              </>
+            )}
               </>
             )}
           </form>

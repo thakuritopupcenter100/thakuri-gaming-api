@@ -4,6 +4,7 @@ import Footer from '../components/Footer.jsx'
 import AuthModal from '../components/AuthModal.jsx'
 import TopupModal from '../components/TopupModal.jsx'
 import UserProfileModal from '../components/UserProfileModal.jsx'
+import OrderTrackModal from '../components/OrderTrackModal.jsx'
 import { useToast } from '../context/ToastContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { gamesAPI, paymentAPI } from '../services/api.js'
@@ -16,6 +17,7 @@ export default function HomePage() {
   const [authModal, setAuthModal] = useState(null) // 'login' | 'register' | null
   const [topupGame, setTopupGame] = useState(null)
   const [showProfile, setShowProfile] = useState(false)
+  const [showTrackOrder, setShowTrackOrder] = useState(false)
   const { showToast } = useToast()
   const { currentUser } = useAuth()
 
@@ -93,6 +95,7 @@ export default function HomePage() {
         onOpenAuth={mode => setAuthModal(mode)}
         onOpenProfile={() => setShowProfile('profile')}
         onOpenOrders={() => setShowProfile('orders')}
+        onOpenTrack={() => setShowTrackOrder(true)}
       />
 
       {/* ===== TOP SPLIT: LEFT (BIG THAKURI TOP UP 100) + RIGHT (small why thakuri topup) ===== */}
@@ -113,37 +116,6 @@ export default function HomePage() {
                 <p className="ff-compact-desc">
                   Free Fire Diamonds, PUBG UC, Mobile Legends, Roblox Robux र Clash of Clans Gems तुरुन्तै लोड गर्नुहोस्। eSewa, Khalti र Mobile Banking बाट 2 देखि 5 मिनेटभित्र 100% सुरक्षित टप-अप!
                 </p>
-
-                <div className="ff-pass-cards ff-compact-cards">
-                  {(() => {
-                    const ffGame = games.find(g => g.slug === 'free-fire')
-                    const memberships = (ffGame?.packages || []).filter(p =>
-                      p.name.toLowerCase().includes('membership') ||
-                      p.badge === 'MEMBERSHIP' ||
-                      p.badge === 'SUPER SAVE' ||
-                      p.badge === 'VIP PASS'
-                    )
-                    return memberships.map(pkg => (
-                      <div
-                        key={pkg.id}
-                        className={`ff-pass-card ${pkg.name.toLowerCase().includes('monthly') ? 'ff-pass-monthly' : pkg.name.toLowerCase().includes('weekly lite') ? 'ff-pass-lite' : 'ff-pass-weekly'}`}
-                        onClick={() => ffGame && setTopupGame({ ...ffGame, initialPackageId: pkg.id })}
-                      >
-                        <div className="ff-pass-logo-wrap ff-compact-logo-wrap">
-                          <img
-                            src="/images/membership.jpg"
-                            alt={`${pkg.name} Logo`}
-                            className="ff-pass-logo"
-                          />
-                        </div>
-                        <div className="ff-compact-card-info">
-                          <h3 className="ff-pass-name">{pkg.name}</h3>
-                          <span className="ff-pass-price">Rs. {pkg.price}</span>
-                        </div>
-                      </div>
-                    ))
-                  })()}
-                </div>
               </div>
             </div>
 
@@ -158,8 +130,7 @@ export default function HomePage() {
                   if (currentUser) {
                     setShowProfile('orders')
                   } else {
-                    showToast('Please login to view your orders', 'info')
-                    setAuthModal('login')
+                    setShowTrackOrder(true)
                   }
                 }}
               >
@@ -329,6 +300,12 @@ export default function HomePage() {
         <UserProfileModal
           ordersOnly={showProfile === 'orders'}
           onClose={() => setShowProfile(false)}
+        />
+      )}
+      {showTrackOrder && (
+        <OrderTrackModal
+          onClose={() => setShowTrackOrder(false)}
+          onOpenAuth={mode => setAuthModal(mode)}
         />
       )}
     </>

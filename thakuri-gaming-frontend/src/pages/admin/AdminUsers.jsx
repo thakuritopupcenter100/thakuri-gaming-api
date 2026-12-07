@@ -5,7 +5,7 @@ export default function AdminUsers() {
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
   const { showToast } = useToast()
-  const token = localStorage.getItem('tk_token')
+  const token = localStorage.getItem('tk_admin_token')
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
 
   useEffect(() => { fetchUsers() }, [])

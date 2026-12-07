@@ -55,7 +55,7 @@ export default function AuthModal({ mode: initialMode, onClose }) {
         <button className="modal-close" onClick={onClose}>&times;</button>
 
         {/* Tabs */}
-        <div style={{ display: 'flex', gap: 5, marginBottom: 25 }}>
+        <div style={{ display: 'flex', gap: 8, marginTop: 24, marginBottom: 22 }}>
           {['login', 'register'].map(m => (
             <button
               key={m}

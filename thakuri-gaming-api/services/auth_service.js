@@ -1,6 +1,38 @@
 const crypto = require('node:crypto');
 
-const JWT_SECRET = process.env.JWT_SECRET || 'thakuri_topup_center_super_secret_key_2026';
+const INSECURE_DEFAULT_SECRETS = new Set([
+    'thakuri_topup_center_super_secret_key_2026',
+    'thakuri_topup_center_super_secret_jwt_key_2026',
+    'changeme',
+    'secret'
+]);
+
+function resolveJwtSecret() {
+    const raw = (process.env.JWT_SECRET || '').trim();
+    const isProd = process.env.NODE_ENV === 'production';
+
+    if (!raw) {
+        throw new Error(
+            'FATAL SECURITY ERROR: JWT_SECRET environment variable is required. Set a strong secret in .env.'
+        );
+    }
+
+    if (isProd) {
+        if (raw.length < 32 || INSECURE_DEFAULT_SECRETS.has(raw)) {
+            throw new Error(
+                'FATAL SECURITY ERROR: JWT_SECRET must be set to a unique random string of at least 32 characters in production.'
+            );
+        }
+        return raw;
+    }
+
+    if (raw.length < 32 || INSECURE_DEFAULT_SECRETS.has(raw)) {
+        console.warn('[Security Warning] Development JWT_SECRET is weak or default. Use a unique 32+ char secret before deploying.');
+    }
+    return raw;
+}
+
+const JWT_SECRET = resolveJwtSecret();
 
 // Base64url helpers
 function base64UrlEncode(str) {
@@ -62,7 +94,9 @@ function verifyToken(token) {
         .replace(/\//g, '_');
 
     // Constant-time comparison
-    if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature))) {
+    const sigBuf = Buffer.from(signature);
+    const expectedBuf = Buffer.from(expectedSignature);
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
         return null;
     }
 

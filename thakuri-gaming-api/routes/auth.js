@@ -2,9 +2,22 @@ const express = require('express');
 const router = express.Router();
 const { User, Order, getNextSequence, hashPassword, verifyPassword } = require('../database/db');
 const { generateToken, authMiddleware } = require('../services/auth_service');
+const { createRateLimiter } = require('../utils/rateLimiter');
+
+const loginLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 15,
+    message: 'Too many login attempts.'
+});
+
+const registerLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: 'Too many registration attempts.'
+});
 
 // Register
-router.post('/register', async (req, res) => {
+router.post('/register', registerLimiter, async (req, res) => {
     try {
         const { name, email, phone, password } = req.body;
 
@@ -63,7 +76,7 @@ router.post('/register', async (req, res) => {
 });
 
 // Login
-router.post('/login', async (req, res) => {
+router.post('/login', loginLimiter, async (req, res) => {
     try {
         const { email, password } = req.body;
 
@@ -171,7 +184,7 @@ router.put('/profile', authMiddleware, async (req, res) => {
         const updatedUser = await User.findOneAndUpdate(
             { id: userId },
             { $set: updateData },
-            { new: true }
+            { returnDocument: 'after' }
         );
 
         res.json({

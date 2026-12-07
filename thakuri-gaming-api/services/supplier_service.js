@@ -31,7 +31,7 @@ class SupplierService {
         const updated = await SupplierSettings.findOneAndUpdate(
             { id: 1 },
             { $set: updateData },
-            { new: true, upsert: true }
+            { returnDocument: 'after', upsert: true }
         ).lean();
 
         return updated;
@@ -79,6 +79,13 @@ class SupplierService {
      * Dispatch top-up order to Gaming Supplier API
      */
     async dispatchOrder(order) {
+        if (!order || order.payment_verified !== 'verified') {
+            return {
+                success: false,
+                message: 'Payment must be verified before supplier dispatch.'
+            };
+        }
+
         const settings = await this.getSettings();
 
         // 1. Simulator / Sandbox Mode

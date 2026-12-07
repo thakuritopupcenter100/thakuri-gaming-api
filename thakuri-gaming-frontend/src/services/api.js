@@ -84,13 +84,16 @@ export const ordersAPI = {
       headers: { 'Content-Type': 'multipart/form-data' },
     }),
 
-  track: (orderId) =>
+  track: (orderId, params = {}) =>
     orderId
-      ? api.get(`/api/orders/track/${encodeURIComponent(orderId)}`)
+      ? api.get(`/api/orders/track/${encodeURIComponent(orderId)}`, { params })
       : api.get('/api/orders/track'),
 
   getMyOrders: () =>
     api.get('/api/orders/my-orders'),
+
+  sendMessage: (orderId, text) =>
+    api.post(`/api/orders/${encodeURIComponent(orderId)}/messages`, { text }),
 }
 
 // ============================================================
@@ -158,6 +161,9 @@ export const adminAPI = {
 
   deleteOrder: (id) =>
     api.delete(`/api/admin/orders/${encodeURIComponent(id)}`),
+
+  replyOrder: (id, data) =>
+    api.post(`/api/admin/orders/${encodeURIComponent(id)}/reply`, data),
 
   // Users Management
   getUsers: () =>

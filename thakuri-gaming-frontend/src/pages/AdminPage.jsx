@@ -29,10 +29,9 @@ export default function AdminPage() {
 
   useEffect(() => {
     const adminAuth = sessionStorage.getItem('admin_auth')
-    const token = localStorage.getItem('tk_token')
+    const token = localStorage.getItem('tk_admin_token')
     if (adminAuth === 'true' && token) {
-      const user = JSON.parse(localStorage.getItem('tk_user') || 'null')
-      setAdminUser(user || { name: 'Admin' })
+      setAdminUser({ name: 'Admin' })
     }
     setAuthChecked(true)
   }, [])
@@ -51,7 +50,7 @@ export default function AdminPage() {
       const data = await res.json()
       if (res.ok && data.success && data.token) {
         sessionStorage.setItem('admin_auth', 'true')
-        localStorage.setItem('tk_token', data.token)
+        localStorage.setItem('tk_admin_token', data.token)
         setPinInput('')
         setAdminUser(data.admin || { name: 'Admin' })
       } else {
@@ -135,7 +134,7 @@ export default function AdminPage() {
             </div>
           </li>
           <li className="admin-nav-item">
-            <button onClick={() => { sessionStorage.removeItem('admin_auth'); navigate('/') }}>
+            <button onClick={() => { sessionStorage.removeItem('admin_auth'); localStorage.removeItem('tk_admin_token'); navigate('/') }}>
               🚪 Exit Admin
             </button>
           </li>
@@ -144,6 +143,25 @@ export default function AdminPage() {
 
       {/* Main Content */}
       <main className="admin-content">
+        <div className="admin-mobile-bar">
+          {NAV_ITEMS.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              className={`admin-mobile-tab ${activeSection === item.id ? 'active' : ''}`}
+              onClick={() => setActiveSection(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="admin-mobile-tab"
+            onClick={() => { sessionStorage.removeItem('admin_auth'); localStorage.removeItem('tk_admin_token'); navigate('/') }}
+          >
+            🚪 Exit
+          </button>
+        </div>
         {renderSection()}
       </main>
     </div>

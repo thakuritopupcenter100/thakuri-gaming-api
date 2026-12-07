@@ -12,7 +12,7 @@ async function getNextSequence(name) {
     const counter = await Counter.findByIdAndUpdate(
         name,
         { $inc: { seq: 1 } },
-        { new: true, upsert: true }
+        { returnDocument: 'after', upsert: true }
     );
     return counter.seq;
 }
@@ -61,6 +61,7 @@ const PackageSchema = new Schema({
     id: { type: Number, unique: true, index: true },
     game_id: { type: Number, required: true, index: true },
     name: { type: String, required: true, trim: true },
+    category: { type: String, default: '' },
     amount: { type: Number, default: 0 },
     price: { type: Number, required: true },
     original_price: { type: Number, default: null },
@@ -90,9 +91,11 @@ const OrderSchema = new Schema({
     paid_amount: { type: Number, default: null },
     player_id: { type: String, required: true, index: true },
     server_id: { type: String, default: null },
+    account_password: { type: String, default: null, select: false },
     payment_method: { type: String, required: true },
     transaction_code: { type: String, default: '', index: true },
     transaction_code_normalized: { type: String, default: '' },
+    confirmed_transaction_code: { type: String, default: '' },
     pidx: { type: String, default: '', index: true },
     screenshot_path: { type: String, default: null },
     payment_verified: { type: String, enum: ['unverified', 'verified', 'rejected'], default: 'unverified', index: true },
@@ -101,13 +104,15 @@ const OrderSchema = new Schema({
     verification_note: { type: String, default: '' },
     status: { type: String, enum: ['pending', 'processing', 'completed', 'failed', 'cancelled'], default: 'pending', index: true },
     admin_notes: { type: String, default: '' },
-    messages: [{
-    sender: { type: String, enum: ['customer', 'admin'], required: true },
-    sender_name: { type: String, default: '' },
-    text: { type: String, required: true },
-    created_at: { type: Date, default: Date.now }
-  }],
-  default: [],
+    messages: {
+        type: [{
+            sender: { type: String, enum: ['customer', 'admin'], required: true },
+            sender_name: { type: String, default: '' },
+            text: { type: String, required: true },
+            created_at: { type: Date, default: Date.now }
+        }],
+        default: []
+    },
     supplier_order_id: { type: String, default: null },
     supplier_status: { type: String, default: null },
     supplier_response: { type: String, default: null },

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useToast } from '../../context/ToastContext.jsx'
 import { getGameLogo } from '../../utils/gameLogos.js'
 import { sortGamePackages } from '../../utils/packageSort.js'
+import AdminMemberships from './AdminMemberships.jsx'
 
 export default function AdminGames() {
   const [games, setGames] = useState([])
@@ -10,7 +11,7 @@ export default function AdminGames() {
   const [pkgModal, setPkgModal] = useState(null)   // null | { gameId, pkg? }
   const { showToast } = useToast()
 
-  const token = localStorage.getItem('tk_token')
+  const token = localStorage.getItem('tk_admin_token')
   const authHeaders = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
 
   useEffect(() => { fetchGames() }, [])
@@ -87,76 +88,6 @@ export default function AdminGames() {
         <button className="btn btn-primary" onClick={() => setGameModal('new')}>+ Add Game</button>
       </div>
 
-      {/* Free Fire Level Up Pass & Membership — Admin Management Banner */}
-      {(() => {
-        const ffGame = games.find(g => g.slug === 'free-fire')
-        if (!ffGame) return null
-        const ffPasses = (ffGame.packages || []).filter(p => {
-          const n = (p.name || '').toLowerCase()
-          const b = (p.badge || '').toLowerCase()
-          return n.includes('level up') || n.includes('membership') || b.includes('level up') || b.includes('membership') || b.includes('vip pass') || b.includes('super save')
-        })
-        return (
-          <div className="ff-promo-banner ff-admin-banner" style={{ marginBottom: 28 }}>
-            <div className="ff-promo-bg-effects">
-              <div className="ff-fire-particle p1"></div>
-              <div className="ff-fire-particle p2"></div>
-            </div>
-            <div className="ff-promo-content">
-              <h2 className="ff-promo-title" style={{ marginBottom: 24 }}>
-                <span className="ff-glow">WELCOME TO</span>
-                <span className="ff-glow-gold">THAKURITOP-UPCENTER100</span>
-              </h2>
-
-              <div className="ff-pass-cards">
-                {ffPasses.map(pkg => {
-                  const isLevelUp = (pkg.name || '').toLowerCase().includes('level up')
-                  const isMonthly = (pkg.name || '').toLowerCase().includes('monthly')
-                  const isLite = (pkg.name || '').toLowerCase().includes('weekly lite')
-                  return (
-                    <div
-                      key={pkg.id}
-                      className={`ff-pass-card ${isLevelUp ? 'ff-pass-levelup' : isMonthly ? 'ff-pass-monthly' : isLite ? 'ff-pass-lite' : 'ff-pass-weekly'}`}
-                      style={{ cursor: 'default' }}
-                    >
-                      <div className="ff-pass-logo-wrap">
-                        <img
-                          src={isLevelUp ? '/images/level-up-pass.jpg' : '/images/membership.jpg'}
-                          alt={pkg.name}
-                          className="ff-pass-logo"
-                        />
-                      </div>
-                      <div className="ff-pass-badge">{pkg.badge || 'PASS'}</div>
-                      <h3 className="ff-pass-name">{pkg.name}</h3>
-                      <div className="ff-pass-pricing">
-                        <span className="ff-pass-price">Rs. {pkg.price}</span>
-                        {pkg.original_price > pkg.price && (
-                          <span className="ff-pass-orig">Rs. {pkg.original_price}</span>
-                        )}
-                      </div>
-                      <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 8 }}>
-                        <button
-                          className="btn btn-outline btn-sm"
-                          onClick={() => setPkgModal({ gameId: ffGame.id, pkg })}
-                        >
-                          ✏️ Edit
-                        </button>
-                        <button
-                          className="btn btn-danger btn-sm"
-                          onClick={() => deletePackage(pkg.id)}
-                        >
-                          🗑️
-                        </button>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          </div>
-        )
-      })()}
-
       {loading ? (
         <div className="loading-spinner"><div className="spinner"></div> Loading games...</div>
       ) : games.map(game => (
@@ -196,6 +127,11 @@ export default function AdminGames() {
           </div>
         </div>
       ))}
+
+      {/* Memberships Section (at the bottom of Games) */}
+      <div style={{ marginTop: 32 }}>
+        <AdminMemberships />
+      </div>
 
       {/* Game Modal */}
       {gameModal && <GameFormModal

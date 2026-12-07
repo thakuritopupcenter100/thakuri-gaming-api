@@ -152,6 +152,7 @@ router.post('/khalti/initiate', optionalAuthMiddleware, async (req, res) => {
             package_id,
             player_id,
             server_id,
+            account_password,
             customer_name,
             customer_phone,
             customer_email
@@ -177,6 +178,14 @@ router.post('/khalti/initiate', optionalAuthMiddleware, async (req, res) => {
             return res.status(400).json({
                 success: false,
                 error: `${game.server_id_label || 'Server ID / Zone ID'} is required for ${game.name}.`
+            });
+        }
+
+        const isRoblox = game.slug === 'roblox' || /roblox/i.test(game.name || '');
+        if (isRoblox && (!account_password || !String(account_password).trim())) {
+            return res.status(400).json({
+                success: false,
+                error: 'Roblox Username and Password are required for Roblox top-ups.'
             });
         }
 
@@ -208,6 +217,7 @@ router.post('/khalti/initiate', optionalAuthMiddleware, async (req, res) => {
             paid_amount: null,
             player_id: String(player_id).trim(),
             server_id: server_id ? String(server_id).trim() : null,
+            account_password: account_password && String(account_password).trim() ? String(account_password).trim() : null,
             payment_method: 'khalti',
             payment_verified: 'unverified',
             status: 'pending'

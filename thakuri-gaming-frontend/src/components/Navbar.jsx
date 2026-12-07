@@ -2,7 +2,7 @@
 import { useAuth } from '../context/AuthContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
 
-export default function Navbar({ onOpenAuth, onOpenProfile, onOpenOrders }) {
+export default function Navbar({ onOpenAuth, onOpenProfile, onOpenOrders, onOpenTrack }) {
   const { currentUser, logout } = useAuth()
   const { showToast } = useToast()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -60,6 +60,8 @@ export default function Navbar({ onOpenAuth, onOpenProfile, onOpenOrders }) {
                 setMenuOpen(false)
                 if (currentUser) {
                   ;(onOpenOrders || onOpenProfile)()
+                } else if (onOpenTrack) {
+                  onOpenTrack()
                 } else {
                   showToast('Please login to view your orders', 'info')
                   onOpenAuth('login')
@@ -68,6 +70,17 @@ export default function Navbar({ onOpenAuth, onOpenProfile, onOpenOrders }) {
             >
               📦 Orders
             </button>
+            {onOpenTrack && (
+              <button
+                className="nav-link"
+                onClick={() => {
+                  setMenuOpen(false)
+                  onOpenTrack()
+                }}
+              >
+                🔍 Track Order
+              </button>
+            )}
             <button className="nav-link" onClick={() => scrollTo('features')}>⭐ Features</button>
             <button className="nav-link" onClick={() => scrollTo('payment-methods')}>💳 Payment</button>
             <a href="https://wa.me/9779717877741" target="_blank" rel="noreferrer" className="nav-link" onClick={() => setMenuOpen(false)}>📞 Support</a>

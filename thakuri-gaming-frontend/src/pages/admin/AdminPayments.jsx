@@ -9,6 +9,13 @@ const VERIFY_FILTERS = [
   { id: 'all', label: 'All Payments' },
 ]
 
+const QUICK_REJECTION_NOTES = [
+  { label: '🚫 Fake Payment', text: 'Fake or invalid payment proof detected. Please provide a valid payment screenshot and transaction code.' },
+  { label: '⚠️ Wrong UID', text: 'Your Player ID (UID) is wrong. Please check and provide the correct UID.' },
+  { label: '🔢 Wrong Txn Code', text: 'Your transaction code does not match. Please send the correct transaction code.' },
+  { label: '⏳ Payment Not Received', text: 'We have not received your payment yet. Please verify and send valid proof.' },
+]
+
 function formatMethodLabel(method) {
   if (method === 'khalti') return 'Khalti Personal QR'
   if (method === 'bank_transfer' || method === 'nimb_bank') return 'NIMB Bank Personal QR (Fonepay)'
@@ -25,10 +32,12 @@ export default function AdminPayments() {
   const [inspectOrder, setInspectOrder] = useState(null)
   const [noteInput, setNoteInput] = useState('')
   const [receivedAmountInput, setReceivedAmountInput] = useState('')
+  const [confirmedTxnInput, setConfirmedTxnInput] = useState('')
+  const [confirmedMoneyCheckbox, setConfirmedMoneyCheckbox] = useState(false)
   const [processingId, setProcessingId] = useState(null)
   const { showToast } = useToast()
 
-  const token = localStorage.getItem('tk_token')
+  const token = localStorage.getItem('tk_admin_token')
 
   const fetchOrders = useCallback(async () => {
     setLoading(true)
@@ -64,16 +73,28 @@ export default function AdminPayments() {
     return () => client.close()
   }, [token, fetchOrders])
 
-  async function handleVerify(orderId, action, nextStatus = 'completed', receivedAmount) {
+  async function handleVerify(orderId, action) {
+    if (action === 'verify') {
+      if (!confirmedMoneyCheckbox) {
+        showToast('Please check the confirmation box confirming real money was received.', 'error')
+        return
+      }
+      if (!receivedAmountInput || !confirmedTxnInput.trim()) {
+        showToast('Please enter both the actual received amount and matching transaction reference.', 'error')
+        return
+      }
+    }
+
     setProcessingId(orderId)
     try {
       const payload = {
         action,
-        next_status: nextStatus,
         verification_note: noteInput.trim() || undefined
       }
-      if (action === 'verify' && receivedAmount !== undefined && receivedAmount !== '') {
-        payload.received_amount = Number(receivedAmount)
+      if (action === 'verify') {
+        payload.received_amount = Number(receivedAmountInput)
+        payload.confirmed_transaction_code = confirmedTxnInput.trim()
+        payload.confirmed_money_received = confirmedMoneyCheckbox
       }
       const res = await fetch(`/api/admin/orders/${orderId}/verify-payment`, {
         method: 'PUT',
@@ -89,6 +110,8 @@ export default function AdminPayments() {
         setInspectOrder(null)
         setNoteInput('')
         setReceivedAmountInput('')
+        setConfirmedTxnInput('')
+        setConfirmedMoneyCheckbox(false)
         fetchOrders()
       } else {
         showToast(data.error || 'Verification failed', 'error')
@@ -102,7 +125,9 @@ export default function AdminPayments() {
   function openInspect(order) {
     setInspectOrder(order)
     setNoteInput(order.verification_note || '')
-    setReceivedAmountInput(String(order.expected_amount ?? order.price ?? ''))
+    setReceivedAmountInput('')
+    setConfirmedTxnInput('')
+    setConfirmedMoneyCheckbox(false)
   }
 
   const counts = {
@@ -241,40 +266,27 @@ export default function AdminPayments() {
                       </td>
                       <td>
                         <span className={`status-badge status-${vState === 'verified' ? 'completed' : vState === 'rejected' ? 'cancelled' : 'pending'}`}>
-                          {vState.toUpperCase()}
+                          {vState === 'verified' ? 'VERIFIED' : vState === 'rejected' ? 'REJECTED' : 'PAYMENT PENDING'}
                         </span>
                         {o.verified_by && (
                           <div style={{ fontSize: '0.7rem', color: 'var(--text-dim)', marginTop: 3 }}>
-                            by {o.verified_by}
+                            by {o.verified_by}{o.paid_amount != null ? ` • Rs. ${o.paid_amount}` : ''}
+                          </div>
+                        )}
+                        {o.supplier_status && (
+                          <div style={{ fontSize: '0.68rem', color: o.supplier_status === 'SUCCESS' ? '#22c55e' : 'var(--accent-gold)', marginTop: 2 }}>
+                            Supplier: {o.supplier_status}
                           </div>
                         )}
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                           <button
-                            className="btn btn-sm btn-outline"
+                            className={`btn btn-sm ${vState === 'unverified' ? 'btn-primary' : 'btn-outline'}`}
                             onClick={() => openInspect(o)}
                           >
-                            🔍 Review
+                            {vState === 'unverified' ? '🔍 Review & Confirm' : '🔍 Inspect'}
                           </button>
-                          {vState === 'unverified' && (
-                            <>
-                              <button
-                                className="btn btn-sm btn-success"
-                                disabled={processingId === o.id}
-                                onClick={() => handleVerify(o.id, 'verify', 'completed')}
-                              >
-                                ✅ Verify
-                              </button>
-                              <button
-                                className="btn btn-sm btn-danger"
-                                disabled={processingId === o.id}
-                                onClick={() => handleVerify(o.id, 'reject')}
-                              >
-                                ❌ Reject
-                              </button>
-                            </>
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -340,23 +352,70 @@ export default function AdminPayments() {
             )}
 
             <div className="form-group">
-              <label className="form-label">Received Amount (NPR) — Exact Match Required</label>
+              <label className="form-label">Actual Received Amount (NPR) — Must Match Rs. {inspectOrder.expected_amount ?? inspectOrder.price}</label>
               <input
                 className="form-input"
                 type="number"
                 step="0.01"
-                placeholder={`Expected: ${inspectOrder.expected_amount ?? inspectOrder.price}`}
+                placeholder={`Enter exact received amount (e.g. ${inspectOrder.expected_amount ?? inspectOrder.price})`}
                 value={receivedAmountInput}
                 onChange={e => setReceivedAmountInput(e.target.value)}
               />
             </div>
 
             <div className="form-group">
-              <label className="form-label">Verification Note (Optional)</label>
+              <label className="form-label">Matching Transaction Reference (From Your eSewa/Khalti/Bank Statement)</label>
               <input
                 className="form-input"
                 type="text"
-                placeholder="e.g. Verified in Khalti statement / Invalid Txn ID"
+                placeholder={`Confirm Txn Ref (Customer entered: ${inspectOrder.transaction_code || 'N/A'})`}
+                value={confirmedTxnInput}
+                onChange={e => setConfirmedTxnInput(e.target.value)}
+                style={{ fontFamily: 'monospace' }}
+              />
+            </div>
+
+            <label style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 8,
+              padding: '10px 12px',
+              background: 'rgba(0,224,255,0.06)',
+              border: '1px solid rgba(0,224,255,0.25)',
+              borderRadius: 'var(--radius-sm)',
+              marginBottom: 14,
+              cursor: 'pointer',
+              fontSize: '0.84rem',
+              lineHeight: 1.4
+            }}>
+              <input
+                type="checkbox"
+                checked={confirmedMoneyCheckbox}
+                onChange={e => setConfirmedMoneyCheckbox(e.target.checked)}
+                style={{ marginTop: 3 }}
+              />
+              <span>I checked my eSewa / Khalti / Bank account and confirmed real money was received for this order.</span>
+            </label>
+
+            <div className="form-group">
+              <label className="form-label">Verification / Rejection Note (Optional)</label>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                {QUICK_REJECTION_NOTES.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    style={{ fontSize: '0.72rem', padding: '4px 8px' }}
+                    onClick={() => setNoteInput(item.text)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                className="form-input"
+                type="text"
+                placeholder="e.g. Fake Payment / Wrong UID / Verified in Khalti statement"
                 value={noteInput}
                 onChange={e => setNoteInput(e.target.value)}
               />
@@ -366,24 +425,17 @@ export default function AdminPayments() {
               <button
                 className="btn btn-success"
                 style={{ flex: 1 }}
-                disabled={processingId === inspectOrder.id}
-                onClick={() => handleVerify(inspectOrder.id, 'verify', 'completed', receivedAmountInput)}
+                disabled={processingId === inspectOrder.id || inspectOrder.payment_verified === 'verified'}
+                onClick={() => handleVerify(inspectOrder.id, 'verify')}
               >
-                ✅ Verify &amp; Complete
-              </button>
-              <button
-                className="btn btn-outline"
-                disabled={processingId === inspectOrder.id}
-                onClick={() => handleVerify(inspectOrder.id, 'verify', 'processing', receivedAmountInput)}
-              >
-                ⏳ Verify (Processing)
+                {processingId === inspectOrder.id ? '⏳ Processing...' : '✅ Confirm Money Received'}
               </button>
               <button
                 className="btn btn-danger"
                 disabled={processingId === inspectOrder.id}
                 onClick={() => handleVerify(inspectOrder.id, 'reject')}
               >
-                ❌ Reject
+                ❌ Reject Payment
               </button>
             </div>
           </div>

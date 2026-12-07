@@ -6,36 +6,24 @@ export default function AdminDashboard() {
   const [stats, setStats] = useState(null)
   const [recentOrders, setRecentOrders] = useState([])
   const [allOrders, setAllOrders] = useState([])
-  const [ffPasses, setFfPasses] = useState([])
   const [loading, setLoading] = useState(true)
   const [selectedOrder, setSelectedOrder] = useState(null)
 
   const fetchStats = useCallback(async () => {
-    const token = localStorage.getItem('tk_token')
+    const token = localStorage.getItem('tk_admin_token')
     const headers = token ? { Authorization: `Bearer ${token}` } : {}
     try {
-      const [statsRes, ordersRes, gamesRes] = await Promise.all([
+      const [statsRes, ordersRes] = await Promise.all([
         fetch('/api/admin/stats', { headers }),
-        fetch('/api/admin/orders', { headers }),
-        fetch('/api/games')
+        fetch('/api/admin/orders', { headers })
       ])
       const statsData = await statsRes.json()
       const ordersData = await ordersRes.json()
-      const gamesData = await gamesRes.json()
       if (statsData.success) setStats(statsData.stats)
       if (ordersData.success) {
         const list = ordersData.orders || []
         setAllOrders(list)
         setRecentOrders(list.slice(0, 5))
-      }
-      if (gamesData.success) {
-        const ff = (gamesData.games || []).find(g => g.slug === 'free-fire')
-        const passes = (ff?.packages || []).filter(p => {
-          const n = (p.name || '').toLowerCase()
-          const b = (p.badge || '').toLowerCase()
-          return n.includes('level up') || n.includes('membership') || b.includes('level up') || b.includes('membership') || b.includes('vip pass') || b.includes('super save')
-        })
-        setFfPasses(passes)
       }
     } catch {}
     setLoading(false)
@@ -46,7 +34,7 @@ export default function AdminDashboard() {
   }, [fetchStats])
 
   useEffect(() => {
-    const token = localStorage.getItem('tk_token')
+    const token = localStorage.getItem('tk_admin_token')
     if (!token) return
     const client = createOrderSocket({
       token,
@@ -142,56 +130,6 @@ export default function AdminDashboard() {
           ))}
         </div>
       )}
-
-      {/* Free Fire Level Up Pass & Membership — Admin Big Banner */}
-      <div className="ff-promo-banner ff-admin-banner" style={{ marginBottom: 30 }}>
-        <div className="ff-promo-bg-effects">
-          <div className="ff-fire-particle p1"></div>
-          <div className="ff-fire-particle p2"></div>
-        </div>
-        <div className="ff-promo-content">
-          <h2 className="ff-promo-title" style={{ marginBottom: 24 }}>
-            <span className="ff-glow">WELCOME TO</span>
-            <span className="ff-glow-gold">THAKURITOP-UPCENTER100</span>
-          </h2>
-
-          <div className="ff-pass-cards">
-            {ffPasses.map(pkg => {
-              const orderCount = allOrders.filter(o =>
-                (o.package_name || '').toLowerCase() === (pkg.name || '').toLowerCase()
-              ).length
-              const isLevelUp = (pkg.name || '').toLowerCase().includes('level up')
-              const isMonthly = (pkg.name || '').toLowerCase().includes('monthly')
-              const isLite = (pkg.name || '').toLowerCase().includes('weekly lite')
-              return (
-                <div
-                  key={pkg.id}
-                  className={`ff-pass-card ${isLevelUp ? 'ff-pass-levelup' : isMonthly ? 'ff-pass-monthly' : isLite ? 'ff-pass-lite' : 'ff-pass-weekly'}`}
-                >
-                  <div className="ff-pass-logo-wrap">
-                    <img
-                      src={isLevelUp ? '/images/level-up-pass.jpg' : '/images/membership.jpg'}
-                      alt={pkg.name}
-                      className="ff-pass-logo"
-                    />
-                  </div>
-                  <div className="ff-pass-badge">{pkg.badge || (isLevelUp ? 'LEVEL UP' : 'MEMBERSHIP')}</div>
-                  <h3 className="ff-pass-name">{pkg.name}</h3>
-                  <div className="ff-pass-pricing">
-                    <span className="ff-pass-price">Rs. {pkg.price}</span>
-                    {pkg.original_price > pkg.price && (
-                      <span className="ff-pass-orig">Rs. {pkg.original_price}</span>
-                    )}
-                  </div>
-                  <div style={{ fontSize: '0.8rem', color: '#ffd700', fontWeight: 700 }}>
-                    📦 {orderCount} Orders
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      </div>
 
       {/* Recent Top-Up Orders */}
       <div className="admin-card">

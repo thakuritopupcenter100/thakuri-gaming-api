@@ -9,7 +9,14 @@ const {
     normalizePaymentMethod,
     normalizeTransactionCode
 } = require('../services/payment_verification_service');
-const { broadcastOrderUpdate } = require('../services/ws_service');
+const { broadcastOrderUpdate, saveAndBroadcastOrderMessage } = require('../services/ws_service');
+const { createRateLimiter } = require('../utils/rateLimiter');
+
+const orderSubmitLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    message: 'Too many order submissions.'
+});
 
 // Configure Multer for screenshot uploads
 const storage = multer.diskStorage({
@@ -42,13 +49,14 @@ const upload = multer({
 });
 
 // Create New Top-up Order
-router.post('/', optionalAuthMiddleware, upload.single('screenshot'), async (req, res) => {
+router.post('/', orderSubmitLimiter, optionalAuthMiddleware, upload.single('screenshot'), async (req, res) => {
     try {
         const {
             game_id,
             package_id,
             player_id,
             server_id,
+            account_password,
             payment_method,
             transaction_code,
             customer_name,
@@ -80,6 +88,14 @@ router.post('/', optionalAuthMiddleware, upload.single('screenshot'), async (req
             return res.status(400).json({
                 success: false,
                 error: `${game.server_id_label || 'Server ID / Zone ID'} is required for ${game.name}.`
+            });
+        }
+
+        const isRoblox = game.slug === 'roblox' || /roblox/i.test(game.name || '');
+        if (isRoblox && (!account_password || !String(account_password).trim())) {
+            return res.status(400).json({
+                success: false,
+                error: 'Roblox Username and Password are required for Roblox top-ups.'
             });
         }
 
@@ -150,6 +166,7 @@ router.post('/', optionalAuthMiddleware, upload.single('screenshot'), async (req
             paid_amount: null,
             player_id: player_id.trim(),
             server_id: server_id ? server_id.trim() : null,
+            account_password: account_password && String(account_password).trim() ? String(account_password).trim() : null,
             payment_method: normalizedMethod,
             transaction_code: trimmedTxn,
             transaction_code_normalized: normalizedTxn,
@@ -173,27 +190,62 @@ router.post('/', optionalAuthMiddleware, upload.single('screenshot'), async (req
     }
 });
 
-// Track Order by ID or Transaction Code (Customer: own orders only, Admin: all orders)
-router.get('/track/:id', authMiddleware, async (req, res) => {
+// Track Order by ID or Transaction Code
+// - Admin: any order
+// - Logged-in customer: own orders, or guest order with matching transaction_code / player_id
+// - Guest (unauthenticated): requires matching transaction_code or player_id query param
+router.get('/track/:id', optionalAuthMiddleware, async (req, res) => {
     try {
         const orderId = req.params.id ? req.params.id.trim() : '';
+        const providedTxn = typeof req.query.transaction_code === 'string'
+            ? normalizeTransactionCode(req.query.transaction_code)
+            : '';
+        const providedPlayerId = typeof req.query.player_id === 'string'
+            ? req.query.player_id.trim()
+            : '';
+
+        const isAdmin = req.user?.role === 'admin';
+        const isLoggedInUser = Boolean(req.user && !isAdmin);
+
+        if (!isAdmin && !isLoggedInUser && !providedTxn && !providedPlayerId) {
+            return res.status(401).json({
+                success: false,
+                error: 'Authentication or verification (transaction_code or player_id) is required to track an order.'
+            });
+        }
+
         const query = {
             $or: [
                 { id: orderId },
                 { transaction_code: orderId }
             ]
         };
-        if (req.user.role !== 'admin') {
-            query.user_id = req.user.id;
+
+        if (!isAdmin) {
+            const accessClauses = [];
+            if (isLoggedInUser) {
+                accessClauses.push({ user_id: req.user.id });
+            }
+            if (providedTxn) {
+                accessClauses.push(
+                    { transaction_code_normalized: providedTxn },
+                    { transaction_code: req.query.transaction_code.trim() }
+                );
+            }
+            if (providedPlayerId) {
+                accessClauses.push({ player_id: providedPlayerId });
+            }
+            query.$and = [{ $or: accessClauses }];
         }
+
         const order = await Order.findOne(query)
-            .select('id game_name package_name amount_currency price player_id server_id payment_method status created_at updated_at admin_notes messages supplier_status')
+            .select('id game_name package_name amount_currency price player_id server_id payment_method payment_verified status created_at updated_at admin_notes messages supplier_status')
             .lean();
 
         if (!order) {
             return res.status(404).json({
                 success: false,
-                error: 'Order not found. Please verify your Order ID (e.g., TK-123456) or Transaction Code.'
+                error: 'Order not found. Please verify your Order ID (e.g., TK-123456) and verification details.'
             });
         }
 
@@ -237,6 +289,33 @@ router.get('/my-orders', authMiddleware, async (req, res) => {
     } catch (err) {
         console.error('Fetch user orders error:', err);
         res.status(500).json({ success: false, error: 'Failed to fetch your orders.' });
+    }
+});
+
+// Customer/Admin Reply to Order via HTTP REST (fallback when WebSocket is offline)
+router.post('/:id/messages', authMiddleware, async (req, res) => {
+    try {
+        const orderId = req.params.id;
+        const { text } = req.body || {};
+
+        const result = await saveAndBroadcastOrderMessage({
+            orderId,
+            text,
+            user: req.user
+        });
+
+        if (!result.ok) {
+            return res.status(result.status || 400).json({ success: false, error: result.error });
+        }
+
+        res.json({
+            success: true,
+            message: result.message,
+            order: result.order
+        });
+    } catch (err) {
+        console.error('Order message error:', err);
+        res.status(500).json({ success: false, error: 'Failed to send message.' });
     }
 });
 
