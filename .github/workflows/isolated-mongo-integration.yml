@@ -2,6 +2,9 @@ name: Isolated MongoDB 7 Integration Tests
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - ci/isolated-mongo-test
 
 permissions:
   contents: read
