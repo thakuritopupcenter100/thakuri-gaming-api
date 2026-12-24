@@ -67,6 +67,10 @@ const PackageSchema = new Schema({
     original_price: { type: Number, default: null },
     badge: { type: String, default: '' },
     supplier_sku: { type: String, default: '' },
+    matrix_product_id: { type: String, default: '' },
+    matrix_variant_id: { type: String, default: '' },
+    matrix_player_fields: { type: [String], default: [] },
+    matrix_rate: { type: Number, default: null },
     is_active: { type: Number, default: 1 },
     sort_order: { type: Number, default: 0 }
 }, {
@@ -114,8 +118,14 @@ const OrderSchema = new Schema({
         default: []
     },
     supplier_order_id: { type: String, default: null },
+    supplier_provider: { type: String, default: null },
     supplier_status: { type: String, default: null },
     supplier_response: { type: String, default: null },
+    supplier_idempotency_key: { type: String, default: null },
+    supplier_last_checked_at: { type: Date, default: null },
+    supplier_failure_reason: { type: String, default: null },
+    last_webhook_event_id: { type: String, default: null },
+    last_webhook_at: { type: Date, default: null },
     created_at: { type: Date, default: Date.now },
     updated_at: { type: Date, default: Date.now }
 }, {
@@ -162,10 +172,30 @@ const SiteSettingsSchema = new Schema({
     whatsapp: { type: String, default: '9717877741' },
     facebook: { type: String, default: 'THAKURITOPUPCENTER100' },
     tiktok: { type: String, default: 'THAKURITOPUPCENTER100' },
-    announcement: { type: String, default: '⚡ स्वागत छ! THAKURI TOPUP CENTER100 मा 100% Safe र Instant Game Top-Up सेवा उपलब्ध छ। 24/7 WhatsApp: 9717877741' }
+    announcement: { type: String, default: '⚡ स्वागत छ! THAKURI TOPUP CENTER100 मा 100% Safe र Instant Game Top-Up सेवा उपलब्ध छ। 24/7 WhatsApp: 9717877741' },
+    orders_paused: { type: Number, default: 0 },
+    paused_at: { type: Date, default: null },
+    paused_by: { type: String, default: null },
+    website_design: { type: Schema.Types.Mixed, default: null },
+    website_design_updated_at: { type: Date, default: null },
+    website_design_updated_by: { type: String, default: null }
 }, {
     toJSON: { virtuals: true },
     toObject: { virtuals: true }
+});
+
+// 9. Media Schema (Payment QR & Order Proof images stored in MongoDB)
+const MediaSchema = new Schema({
+    id: { type: String, required: true, unique: true, index: true },
+    kind: { type: String, enum: ['payment_qr', 'order_proof', 'site_asset'], required: true, index: true },
+    filename: { type: String, default: '' },
+    mime_type: { type: String, required: true },
+    size: { type: Number, default: 0 },
+    data: { type: Buffer, required: true },
+    order_id: { type: String, default: null, index: true },
+    user_id: { type: Number, default: null, index: true },
+    payment_account_id: { type: String, default: null, index: true },
+    created_at: { type: Date, default: Date.now }
 });
 
 const User = mongoose.models.User || mongoose.model('User', UserSchema);
@@ -182,10 +212,46 @@ OrderSchema.index(
     }
 );
 
+OrderSchema.index(
+    { supplier_idempotency_key: 1 },
+    {
+        name: 'supplier_idempotency_key_unique',
+        unique: true,
+        partialFilterExpression: {
+            supplier_idempotency_key: { $type: 'string', $gt: '' }
+        }
+    }
+);
+
 const Order = mongoose.models.Order || mongoose.model('Order', OrderSchema);
 const PaymentAccount = mongoose.models.PaymentAccount || mongoose.model('PaymentAccount', PaymentAccountSchema);
 const SupplierSettings = mongoose.models.SupplierSettings || mongoose.model('SupplierSettings', SupplierSettingsSchema);
 const SiteSettings = mongoose.models.SiteSettings || mongoose.model('SiteSettings', SiteSettingsSchema);
+const Media = mongoose.models.Media || mongoose.model('Media', MediaSchema);
+
+const WebhookEventSchema = new mongoose.Schema({
+    event_id: { type: String, required: true, unique: true, index: true },
+    payload_id: { type: String, default: null },
+    type: { type: String, default: null },
+    order_id: { type: String, default: null, index: true },
+    supplier_order_id: { type: String, default: null, index: true },
+    client_order_id: { type: String, default: null, index: true },
+    status: { type: String, default: null },
+    created_at_supplier: { type: String, default: null },
+    outcome: { type: String, default: 'received' },
+    received_at: { type: Date, default: Date.now }
+});
+
+const WebhookEvent = mongoose.models.WebhookEvent || mongoose.model('WebhookEvent', WebhookEventSchema);
+
+const DistributedLockSchema = new mongoose.Schema({
+    key: { type: String, required: true, unique: true, index: true },
+    owner: { type: String, default: null },
+    locked_until: { type: Date, default: null },
+    updated_at: { type: Date, default: Date.now }
+});
+
+const DistributedLock = mongoose.models.DistributedLock || mongoose.model('DistributedLock', DistributedLockSchema);
 
 module.exports = {
     Counter,
@@ -196,5 +262,8 @@ module.exports = {
     Order,
     PaymentAccount,
     SupplierSettings,
-    SiteSettings
+    SiteSettings,
+    Media,
+    WebhookEvent,
+    DistributedLock
 };

@@ -1,15 +1,161 @@
 const https = require('node:https');
 const http = require('node:http');
-const { SupplierSettings, Order } = require('../database/db');
+const crypto = require('node:crypto');
+const { SupplierSettings, Order, Package, WebhookEvent, DistributedLock } = require('../database/db');
+
+const DEFAULT_MATRIX_BASE_URL = 'https://matrixgamingstore.com/api/v1/reseller';
+const READ_ONLY_MATRIX_ENDPOINTS = new Set(['/profile', '/wallet', '/products']);
+const ALLOWED_MATRIX_ORIGIN = 'https://matrixgamingstore.com';
+const ALLOWED_MATRIX_BASE_PATH = '/api/v1/reseller';
+const LOCKED_DISPATCH_STATUSES = ['DISPATCHING', 'TIMEOUT_UNKNOWN', 'RECEIVED', 'PROCESSING', 'SUCCESS'];
+
+function normalizeBaseUrl(rawUrl) {
+    const cleaned = (rawUrl || DEFAULT_MATRIX_BASE_URL).trim().replace(/\/+$/, '');
+    return cleaned || DEFAULT_MATRIX_BASE_URL;
+}
+
+function validateReadOnlyMatrixUrl(rawBaseUrl, endpoint) {
+    if (typeof endpoint !== 'string' || !READ_ONLY_MATRIX_ENDPOINTS.has(endpoint)) {
+        throw new Error('Unauthorized read-only Matrix endpoint.');
+    }
+
+    let base;
+    try {
+        base = new URL(normalizeBaseUrl(rawBaseUrl));
+    } catch {
+        throw new Error('Invalid MATRIX_BASE_URL format.');
+    }
+
+    if (base.protocol !== 'https:' || base.origin !== ALLOWED_MATRIX_ORIGIN) {
+        throw new Error('Untrusted MATRIX_BASE_URL host or protocol.');
+    }
+
+    const basePath = base.pathname.replace(/\/+$/, '');
+    if (basePath !== ALLOWED_MATRIX_BASE_PATH) {
+        throw new Error('Unexpected MATRIX_BASE_URL path.');
+    }
+
+    const target = new URL(`${base.origin}${basePath}${endpoint}`);
+    if (
+        target.origin !== ALLOWED_MATRIX_ORIGIN ||
+        target.pathname !== `${basePath}${endpoint}` ||
+        target.search ||
+        target.hash
+    ) {
+        throw new Error('Constructed Matrix URL failed safety validation.');
+    }
+
+    return target;
+}
+
+function mapMatrixStatus(rawStatus) {
+    const normalized = String(rawStatus || '').trim().toUpperCase();
+    if (normalized === 'COMPLETED' || normalized === 'SUCCESS' || normalized === 'APPROVED') {
+        return { supplierStatus: 'SUCCESS', orderStatus: 'completed' };
+    }
+    if (normalized === 'REJECTED' || normalized === 'FAILED' || normalized === 'CANCELLED') {
+        return { supplierStatus: normalized, orderStatus: 'failed' };
+    }
+    if (normalized === 'PROCESSING' || normalized === 'RECEIVED' || normalized === 'PENDING') {
+        return { supplierStatus: normalized, orderStatus: 'processing' };
+    }
+    return { supplierStatus: normalized || 'UNKNOWN', orderStatus: null };
+}
+
+function isTestModeResponse(data, cfg, rootPayload = null) {
+    return Boolean(
+        (cfg && cfg.isTestKey) ||
+        data?.test === true ||
+        rootPayload?.test === true ||
+        String(data?.mode || rootPayload?.mode || '').trim().toLowerCase() === 'test'
+    );
+}
 
 class SupplierService {
+    /**
+     * Read Matrix Gaming Store Reseller API configuration from backend environment variables.
+     * Never exposes API key or webhook secret to the frontend.
+     */
+    getMatrixConfig() {
+        const testApiKey = (process.env.MATRIX_TEST_API_KEY || '').trim();
+        const liveApiKey = (process.env.MATRIX_LIVE_API_KEY || '').trim();
+        const legacyApiKey = (process.env.MATRIX_API_KEY || '').trim();
+        const requestedMode = String(process.env.MATRIX_MODE || 'test').trim().toLowerCase();
+        const allowLiveOrders = String(process.env.MATRIX_ALLOW_LIVE || 'false').trim().toLowerCase() === 'true';
+
+        // Strict separation: default to TEST key unless live mode is explicitly requested AND allowed
+        const useLive = requestedMode === 'live' && allowLiveOrders;
+        let apiKey = '';
+        if (useLive) {
+            apiKey = liveApiKey || (legacyApiKey && !legacyApiKey.startsWith('matrix_rsl_test_') ? legacyApiKey : '');
+        } else {
+            apiKey = testApiKey || (legacyApiKey.startsWith('matrix_rsl_test_') ? legacyApiKey : '');
+        }
+
+        const webhookSecret = (process.env.MATRIX_WEBHOOK_SECRET || process.env.MATRIX_API_SECRET || '').trim();
+        const baseUrl = normalizeBaseUrl(process.env.MATRIX_BASE_URL);
+        const isTestKey = apiKey.startsWith('matrix_rsl_test_');
+        const isLiveKey = Boolean(apiKey) && !isTestKey;
+        const autoDispatchEnv = String(process.env.MATRIX_AUTO_DISPATCH || 'false').trim().toLowerCase() === 'true';
+
+        return {
+            configured: Boolean(apiKey),
+            apiKey,
+            hasTestKey: Boolean(testApiKey || legacyApiKey.startsWith('matrix_rsl_test_')),
+            hasLiveKey: Boolean(liveApiKey || (legacyApiKey && !legacyApiKey.startsWith('matrix_rsl_test_'))),
+            webhookSecret,
+            baseUrl,
+            mode: isTestKey ? 'test' : (isLiveKey ? 'live' : 'unconfigured'),
+            isTestKey,
+            isLiveKey,
+            allowLiveOrders,
+            autoDispatch: autoDispatchEnv
+        };
+    }
+
+    /**
+     * Safe public summary of Matrix config (no secrets).
+     */
+    getPublicMatrixStatus() {
+        const cfg = this.getMatrixConfig();
+        const roLiveCfg = this.getReadOnlyLiveConfig();
+        return {
+            provider: 'Matrix Gaming Store',
+            configured: cfg.configured,
+            mode: cfg.mode,
+            read_only_live_connected: roLiveCfg.configured,
+            read_only_live_status: roLiveCfg.configured ? 'CONNECTED' : 'NOT CONFIGURED',
+            live_orders_status: cfg.allowLiveOrders ? 'ENABLED' : 'BLOCKED (MATRIX_ALLOW_LIVE=false)',
+            auto_dispatch_status: cfg.autoDispatch ? 'ON' : 'OFF',
+            webhook_status: cfg.webhookSecret ? 'CONFIGURED' : 'NOT CONFIGURED',
+            has_test_key: cfg.hasTestKey,
+            has_live_key: cfg.hasLiveKey,
+            base_url: cfg.baseUrl,
+            webhook_configured: Boolean(cfg.webhookSecret),
+            auto_dispatch: cfg.autoDispatch,
+            live_orders_allowed: cfg.allowLiveOrders
+        };
+    }
+
+    /**
+     * Auto-dispatch is strictly disabled unless MATRIX_AUTO_DISPATCH=true in backend env.
+     */
+    async isAutoDispatchEnabled() {
+        const cfg = this.getMatrixConfig();
+        if (!cfg.autoDispatch) return false;
+        const settings = await this.getSettings();
+        return Boolean(settings && Number(settings.auto_dispatch) === 1);
+    }
+
     async getSettings() {
         let settings = await SupplierSettings.findOne({ id: 1 }).lean();
         if (!settings) {
             settings = await SupplierSettings.create({
                 id: 1,
-                provider_name: 'SmileOne International',
-                balance: 38500.00,
+                provider_name: 'Matrix Gaming Store',
+                base_url: DEFAULT_MATRIX_BASE_URL,
+                auto_dispatch: 0,
+                balance: 0,
                 currency: 'NPR',
                 mock_mode: 1
             });
@@ -17,16 +163,15 @@ class SupplierService {
         return settings;
     }
 
-    async updateSettings({ provider_name, api_key, merchant_id, secret_key, base_url, auto_dispatch, mock_mode, balance }) {
+    async updateSettings({ provider_name, auto_dispatch, mock_mode, balance }) {
         const updateData = {};
         if (provider_name !== undefined) updateData.provider_name = provider_name;
-        if (api_key !== undefined) updateData.api_key = api_key;
-        if (merchant_id !== undefined) updateData.merchant_id = merchant_id;
-        if (secret_key !== undefined) updateData.secret_key = secret_key;
-        if (base_url !== undefined) updateData.base_url = base_url;
-        if (auto_dispatch !== undefined) updateData.auto_dispatch = auto_dispatch;
-        if (mock_mode !== undefined) updateData.mock_mode = mock_mode;
-        if (balance !== undefined) updateData.balance = balance;
+        if (auto_dispatch !== undefined) {
+            const cfg = this.getMatrixConfig();
+            updateData.auto_dispatch = cfg.autoDispatch ? Number(auto_dispatch) : 0;
+        }
+        if (mock_mode !== undefined) updateData.mock_mode = Number(mock_mode);
+        if (balance !== undefined) updateData.balance = Number(balance);
 
         const updated = await SupplierSettings.findOneAndUpdate(
             { id: 1 },
@@ -38,45 +183,282 @@ class SupplierService {
     }
 
     /**
-     * Check current supplier API balance
+     * Read-only Live API configuration (strictly MATRIX_LIVE_API_KEY only).
+     * Never falls back to legacy MATRIX_API_KEY and only activates when MATRIX_MODE === 'live'.
      */
-    async checkBalance() {
-        const settings = await this.getSettings();
+    getReadOnlyLiveConfig() {
+        const requestedMode = String(process.env.MATRIX_MODE || 'test').trim().toLowerCase();
+        const liveApiKey = (process.env.MATRIX_LIVE_API_KEY || '').trim();
+        const isTestKey = liveApiKey.startsWith('matrix_rsl_test_');
+        const configured = requestedMode === 'live' && Boolean(liveApiKey) && !isTestKey;
 
-        if (settings.mock_mode === 1) {
-            return {
-                success: true,
-                provider: settings.provider_name,
-                mode: 'Simulator / Mock Mode',
-                balance: settings.balance,
-                currency: settings.currency,
-                message: `Supplier API connected (${settings.provider_name}). Balance is healthy.`
-            };
+        return {
+            configured,
+            apiKey: configured ? liveApiKey : '',
+            baseUrl: normalizeBaseUrl(process.env.MATRIX_BASE_URL),
+            mode: configured ? 'live' : 'unconfigured',
+            readOnly: true
+        };
+    }
+
+    async _matrixReadOnlyGet(endpoint) {
+        const requestedMode = String(process.env.MATRIX_MODE || 'test').trim().toLowerCase();
+        if (requestedMode !== 'live') {
+            throw new Error('Read-only live client is only enabled when MATRIX_MODE=live.');
         }
 
-        // Production HTTP request to supplier
+        const cfg = this.getReadOnlyLiveConfig();
+        if (!cfg.configured) {
+            throw new Error('MATRIX_LIVE_API_KEY is missing or invalid for read-only live mode.');
+        }
+
+        const url = validateReadOnlyMatrixUrl(cfg.baseUrl, endpoint);
+        return this._makeRequest(url, {
+            method: 'GET',
+            headers: {
+                'Authorization': `Bearer ${cfg.apiKey}`,
+                'Accept': 'application/json'
+            }
+        }, null);
+    }
+
+    async _readOnlyGet(endpoint) {
+        const requestedMode = String(process.env.MATRIX_MODE || 'test').trim().toLowerCase();
+        if (requestedMode === 'live') {
+            const roCfg = this.getReadOnlyLiveConfig();
+            if (!roCfg.configured) {
+                return { configured: false, mode: 'unconfigured', error: 'MATRIX_LIVE_API_KEY is missing or invalid for read-only live mode.' };
+            }
+            const res = await this._matrixReadOnlyGet(endpoint);
+            return { configured: true, mode: 'live', res };
+        }
+
+        const cfg = this.getMatrixConfig();
+        if (!cfg.configured) {
+            return { configured: false, mode: 'unconfigured', error: 'MATRIX_TEST_API_KEY is not configured in backend environment variables.' };
+        }
+        const res = await this._matrixRequest('GET', endpoint);
+        return { configured: true, mode: cfg.mode, res };
+    }
+
+    /**
+     * GET /profile — Check Matrix Reseller account profile
+     */
+    async getProfile() {
         try {
-            const url = new URL(`${settings.base_url}/profile/balance`);
-            const response = await this._makeRequest(url, {
-                method: 'GET',
-                headers: {
-                    'Authorization': `Bearer ${settings.api_key}`,
-                    'X-Merchant-Id': settings.merchant_id || '',
-                    'Content-Type': 'application/json'
-                }
-            });
-            return response;
+            const result = await this._readOnlyGet('/profile');
+            if (!result.configured) {
+                return {
+                    success: false,
+                    provider: 'Matrix Gaming Store',
+                    mode: 'unconfigured',
+                    error: result.error
+                };
+            }
+            const { res, mode } = result;
+            if (!res.ok) {
+                return {
+                    success: false,
+                    provider: 'Matrix Gaming Store',
+                    mode,
+                    statusCode: res.statusCode,
+                    error: res.data?.message || res.data?.error || `HTTP ${res.statusCode}`
+                };
+            }
+            return {
+                success: true,
+                provider: 'Matrix Gaming Store',
+                mode,
+                profile: res.data?.data || res.data
+            };
         } catch (err) {
             return {
                 success: false,
-                error: err.message,
-                provider: settings.provider_name
+                provider: 'Matrix Gaming Store',
+                mode: String(process.env.MATRIX_MODE || 'test').trim().toLowerCase(),
+                error: err.message
             };
         }
     }
 
     /**
-     * Dispatch top-up order to Gaming Supplier API
+     * GET /wallet — Check Matrix Reseller NPR wallet balance
+     */
+    async checkBalance() {
+        try {
+            const result = await this._readOnlyGet('/wallet');
+            if (!result.configured) {
+                return {
+                    success: false,
+                    provider: 'Matrix Gaming Store',
+                    mode: 'unconfigured',
+                    error: result.error
+                };
+            }
+            const { res, mode } = result;
+            if (!res.ok) {
+                return {
+                    success: false,
+                    provider: 'Matrix Gaming Store',
+                    mode,
+                    statusCode: res.statusCode,
+                    error: res.data?.message || res.data?.error || `HTTP ${res.statusCode}`
+                };
+            }
+
+            const payload = res.data?.data || res.data || {};
+            const hasPaisa = payload.available_paisa !== undefined && payload.available_paisa !== null;
+            const balance = hasPaisa
+                ? Number(payload.available_paisa) / 100
+                : Number(payload.balance ?? payload.wallet_balance ?? 0);
+            const reservedBalance = payload.reserved_paisa !== undefined && payload.reserved_paisa !== null
+                ? Number(payload.reserved_paisa) / 100
+                : 0;
+            const currency = payload.currency || 'NPR';
+
+            if (Number.isFinite(balance)) {
+                await SupplierSettings.updateOne(
+                    { id: 1 },
+                    { $set: { provider_name: 'Matrix Gaming Store', balance, currency } },
+                    { upsert: true }
+                ).catch(() => {});
+            }
+
+            return {
+                success: true,
+                provider: 'Matrix Gaming Store',
+                mode,
+                balance,
+                reserved_balance: reservedBalance,
+                currency,
+                raw: payload
+            };
+        } catch (err) {
+            return {
+                success: false,
+                provider: 'Matrix Gaming Store',
+                mode: String(process.env.MATRIX_MODE || 'test').trim().toLowerCase(),
+                error: err.message
+            };
+        }
+    }
+
+    /**
+     * GET /products — Fetch Matrix catalog with variant_id and player_fields
+     */
+    async listProducts() {
+        try {
+            const result = await this._readOnlyGet('/products');
+            if (!result.configured) {
+                return {
+                    success: false,
+                    mode: 'unconfigured',
+                    error: result.error
+                };
+            }
+            const { res, mode } = result;
+            if (!res.ok) {
+                return {
+                    success: false,
+                    mode,
+                    statusCode: res.statusCode,
+                    error: res.data?.message || res.data?.error || `HTTP ${res.statusCode}`
+                };
+            }
+
+            const rawList = Array.isArray(res.data)
+                ? res.data
+                : (Array.isArray(res.data?.products) ? res.data.products : (Array.isArray(res.data?.data) ? res.data.data : []));
+
+            return {
+                success: true,
+                mode,
+                products: rawList
+            };
+        } catch (err) {
+            return {
+                success: false,
+                mode: String(process.env.MATRIX_MODE || 'test').trim().toLowerCase(),
+                error: err.message
+            };
+        }
+    }
+
+    /**
+     * Build Matrix POST /orders payload strictly from mapped variant_id and player_fields
+     */
+    _buildOrderPayload(order, pkg) {
+        const variantId = (pkg?.matrix_variant_id || pkg?.supplier_sku || '').trim();
+        const rawFields = Array.isArray(pkg?.matrix_player_fields) && pkg.matrix_player_fields.length > 0
+            ? pkg.matrix_player_fields
+            : null;
+        const playerFields = rawFields
+            ? rawFields.map(f => (typeof f === 'string' ? f : (f && f.name ? String(f.name) : ''))).filter(Boolean)
+            : null;
+
+        const clientOrderId = order?.supplier_idempotency_key || `thakuri-${order?.id || Date.now()}`;
+        const playerData = {};
+
+        if (playerFields) {
+            if (playerFields[0]) {
+                playerData[playerFields[0]] = String(order.player_id || '').trim();
+            }
+            if (playerFields[1] && order.server_id) {
+                playerData[playerFields[1]] = String(order.server_id).trim();
+            }
+        } else {
+            playerData.player_id = String(order.player_id || '').trim();
+            if (order.server_id) {
+                playerData.server_id = String(order.server_id).trim();
+            }
+        }
+
+        return {
+            client_order_id: clientOrderId,
+            variant_id: Number.isFinite(Number(variantId)) && /^\d+$/.test(variantId) ? Number(variantId) : variantId,
+            quantity: Number(order?.quantity) > 0 ? Number(order.quantity) : 1,
+            player_data: playerData
+        };
+    }
+
+    /**
+     * Resolve Matrix supplier unit cost (NPR) for a variant_id via GET /products.
+     */
+    async _getVariantCost(variantId) {
+        const target = String(variantId || '').trim();
+        const catalog = await this.listProducts();
+        if (!catalog.success || !Array.isArray(catalog.products)) {
+            return { ok: false, found: false, unitCost: null, error: catalog.error || 'Failed to fetch supplier catalog.' };
+        }
+
+        for (const item of catalog.products) {
+            if (String(item?.id ?? item?.variant_id ?? '').trim() === target) {
+                const unitCost = item.price_paisa !== undefined && item.price_paisa !== null
+                    ? Number(item.price_paisa) / 100
+                    : (item.price !== undefined && item.price !== null ? Number(item.price) : null);
+                if (Number.isFinite(unitCost)) {
+                    return { ok: true, found: true, unitCost };
+                }
+            }
+            if (Array.isArray(item?.variants)) {
+                for (const v of item.variants) {
+                    if (String(v?.variant_id ?? v?.id ?? '').trim() === target) {
+                        const unitCost = v.price_paisa !== undefined && v.price_paisa !== null
+                            ? Number(v.price_paisa) / 100
+                            : (v.price !== undefined && v.price !== null ? Number(v.price) : null);
+                        if (Number.isFinite(unitCost)) {
+                            return { ok: true, found: true, unitCost };
+                        }
+                    }
+                }
+            }
+        }
+
+        return { ok: true, found: false, unitCost: null };
+    }
+
+    /**
+     * POST /orders — Dispatch verified order to Matrix Reseller API with Idempotency-Key
      */
     async dispatchOrder(order) {
         if (!order || order.payment_verified !== 'verified') {
@@ -86,130 +468,692 @@ class SupplierService {
             };
         }
 
-        const settings = await this.getSettings();
-
-        // 1. Simulator / Sandbox Mode
-        if (settings.mock_mode === 1) {
-            const mockSupplierOrderId = `SUP-${Math.floor(100000 + Math.random() * 900000)}`;
-
-            // Deduct mock balance
-            const newBalance = Math.max(0, settings.balance - order.price);
-            await SupplierSettings.updateOne({ id: 1 }, { $set: { balance: newBalance } });
-
-            // Update order with supplier details
-            await Order.updateOne(
-                { id: order.id },
-                {
-                    $set: {
-                        supplier_order_id: mockSupplierOrderId,
-                        supplier_status: 'SUCCESS',
-                        supplier_response: JSON.stringify({
-                            provider: settings.provider_name,
-                            status: 'SUCCESS',
-                            message: 'Top-Up dispatched instantly via Gaming Supplier API.',
-                            supplier_order_id: mockSupplierOrderId,
-                            timestamp: new Date().toISOString()
-                        }),
-                        status: 'completed',
-                        updated_at: new Date()
-                    }
-                }
-            );
-
-            return {
-                success: true,
-                supplier_order_id: mockSupplierOrderId,
-                status: 'SUCCESS',
-                message: `Order dispatched to ${settings.provider_name} successfully!`
-            };
-        }
-
-        // 2. Live Supplier API Request
-        try {
-            const payload = JSON.stringify({
-                merchant_id: settings.merchant_id,
-                order_id: order.id,
-                game: order.game_name,
-                player_id: order.player_id,
-                server_id: order.server_id || null,
-                sku: order.supplier_sku || order.package_name,
-                amount: order.price
-            });
-
-            const url = new URL(`${settings.base_url}/orders/create`);
-            const response = await this._makeRequest(url, {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${settings.api_key}`,
-                    'Content-Type': 'application/json',
-                    'Content-Length': Buffer.byteLength(payload)
-                }
-            }, payload);
-
-            const supplierOrderId = response.order_id || `LIVE-${Date.now()}`;
-            const status = response.status === 'success' ? 'completed' : 'processing';
-
-            await Order.updateOne(
-                { id: order.id },
-                {
-                    $set: {
-                        supplier_order_id: supplierOrderId,
-                        supplier_status: response.status || 'PENDING',
-                        supplier_response: JSON.stringify(response),
-                        status: status,
-                        updated_at: new Date()
-                    }
-                }
-            );
-
-            return {
-                success: true,
-                supplier_order_id: supplierOrderId,
-                status: response.status,
-                raw: response
-            };
-        } catch (err) {
-            await Order.updateOne(
-                { id: order.id },
-                {
-                    $set: {
-                        supplier_status: 'ERROR',
-                        supplier_response: JSON.stringify({ error: err.message }),
-                        updated_at: new Date()
-                    }
-                }
-            );
-
+        const cfg = this.getMatrixConfig();
+        if (!cfg.configured) {
             return {
                 success: false,
-                error: err.message
+                message: 'MATRIX_API_KEY is not configured in backend environment variables.'
             };
         }
+
+        if (cfg.isLiveKey && !cfg.allowLiveOrders) {
+            return {
+                success: false,
+                message: 'Live Matrix API orders are blocked by safety guard (MATRIX_ALLOW_LIVE is not enabled). Use Test Mode first.'
+            };
+        }
+
+        if (order.supplier_order_id && order.supplier_status === 'SUCCESS') {
+            return {
+                success: true,
+                supplier_order_id: order.supplier_order_id,
+                status: order.supplier_status,
+                message: 'Order already completed with supplier.'
+            };
+        }
+
+        const pkg = await Package.findOne({ id: order.package_id }).lean();
+        const variantId = (pkg?.matrix_variant_id || pkg?.supplier_sku || '').trim();
+        if (!variantId) {
+            return {
+                success: false,
+                message: `Package "${order.package_name}" is not mapped to a Matrix variant_id yet.`
+            };
+        }
+
+        // Pre-dispatch wallet balance check (blocks dispatch before POST /orders if insufficient)
+        const wallet = await this.checkBalance();
+        if (!wallet.success || !Number.isFinite(Number(wallet.balance))) {
+            return {
+                success: false,
+                code: 'BALANCE_CHECK_FAILED',
+                message: `Pre-dispatch wallet balance check failed: ${wallet.error || 'Unknown error'}`
+            };
+        }
+
+        const quantity = Number(order?.quantity) > 0 ? Number(order.quantity) : 1;
+        const costInfo = await this._getVariantCost(variantId);
+        if (!costInfo.ok) {
+            return {
+                success: false,
+                code: 'COST_CHECK_FAILED',
+                message: `Pre-dispatch supplier cost check failed: ${costInfo.error}`
+            };
+        }
+
+        const requiredAmount = costInfo.found && costInfo.unitCost !== null
+            ? costInfo.unitCost * quantity
+            : null;
+        const availableBalance = Number(wallet.balance);
+
+        if ((requiredAmount !== null && availableBalance < requiredAmount) || (requiredAmount === null && availableBalance <= 0)) {
+            return {
+                success: false,
+                code: 'INSUFFICIENT_BALANCE',
+                required_amount: requiredAmount,
+                available_balance: availableBalance,
+                currency: wallet.currency || 'NPR',
+                message: requiredAmount !== null
+                    ? `Insufficient Matrix wallet balance: available ${wallet.currency || 'NPR'} ${availableBalance}, required ${wallet.currency || 'NPR'} ${requiredAmount}.`
+                    : `Insufficient Matrix wallet balance: available ${wallet.currency || 'NPR'} ${availableBalance}.`
+            };
+        }
+
+        // Atomic dispatch claim: prevents concurrent/duplicate POST /orders and blocks blind retry on TIMEOUT_UNKNOWN
+        const idempotencyKey = order.supplier_idempotency_key || `thakuri-${order.id}`;
+        let claimedOrder = null;
+        try {
+            claimedOrder = await Order.findOneAndUpdate(
+                {
+                    id: order.id,
+                    payment_verified: 'verified',
+                    $or: [
+                        { supplier_order_id: null },
+                        { supplier_order_id: '' },
+                        { supplier_order_id: { $exists: false } }
+                    ],
+                    supplier_status: { $nin: LOCKED_DISPATCH_STATUSES }
+                },
+                {
+                    $set: {
+                        supplier_provider: 'matrix',
+                        supplier_status: 'DISPATCHING',
+                        supplier_idempotency_key: idempotencyKey,
+                        supplier_failure_reason: null,
+                        supplier_last_checked_at: new Date(),
+                        updated_at: new Date()
+                    }
+                },
+                { returnDocument: 'after' }
+            ).lean();
+        } catch (claimErr) {
+            if (claimErr && claimErr.code === 11000) {
+                return {
+                    success: false,
+                    code: 'DUPLICATE_IDEMPOTENCY_KEY',
+                    message: `Duplicate supplier_idempotency_key blocked (${idempotencyKey}). Order dispatch aborted safely.`
+                };
+            }
+            throw claimErr;
+        }
+
+        if (!claimedOrder) {
+            const latest = await Order.findOne({ id: order.id }).lean();
+            const currentStatus = latest?.supplier_status || null;
+            if (!latest) {
+                return {
+                    success: false,
+                    code: 'ORDER_NOT_FOUND',
+                    message: `Order ${order.id} not found.`
+                };
+            }
+            if (latest.payment_verified !== 'verified') {
+                return {
+                    success: false,
+                    code: 'PAYMENT_NOT_VERIFIED',
+                    message: 'Payment must be verified before supplier dispatch.'
+                };
+            }
+            if (currentStatus === 'TIMEOUT_UNKNOWN') {
+                return {
+                    success: false,
+                    code: 'MANUAL_REVIEW_REQUIRED',
+                    status: currentStatus,
+                    message: 'Previous dispatch timed out or returned an ambiguous error. Blind retry is blocked; check Matrix order status manually before retrying.'
+                };
+            }
+            if (currentStatus === 'DISPATCHING') {
+                return {
+                    success: false,
+                    code: 'DISPATCH_IN_PROGRESS',
+                    status: currentStatus,
+                    message: 'Dispatch is already in progress for this order. Duplicate request blocked.'
+                };
+            }
+            return {
+                success: false,
+                code: 'ALREADY_DISPATCHED',
+                supplier_order_id: latest.supplier_order_id || null,
+                status: currentStatus,
+                message: 'Order has already been dispatched to supplier. Duplicate request blocked.'
+            };
+        }
+
+        const payload = this._buildOrderPayload(claimedOrder, pkg);
+
+        try {
+            const res = await this._matrixRequest('POST', '/orders', payload, {
+                'Idempotency-Key': idempotencyKey
+            });
+
+            if (!res.ok) {
+                const errMsg = res.data?.message || res.data?.error || `Supplier API returned HTTP ${res.statusCode}`;
+                // Definite 4xx rejection allows safe manual retry after fixing; 5xx is ambiguous so lock as TIMEOUT_UNKNOWN
+                const nextSupplierStatus = res.statusCode >= 500 ? 'TIMEOUT_UNKNOWN' : 'ERROR';
+                await Order.updateOne(
+                    { id: order.id },
+                    {
+                        $set: {
+                            supplier_provider: 'matrix',
+                            supplier_status: nextSupplierStatus,
+                            supplier_failure_reason: errMsg,
+                            supplier_response: JSON.stringify(res.data || { statusCode: res.statusCode }),
+                            supplier_last_checked_at: new Date(),
+                            updated_at: new Date()
+                        }
+                    }
+                );
+                return {
+                    success: false,
+                    code: nextSupplierStatus === 'TIMEOUT_UNKNOWN' ? 'MANUAL_REVIEW_REQUIRED' : 'SUPPLIER_REJECTED',
+                    status: nextSupplierStatus,
+                    message: errMsg,
+                    statusCode: res.statusCode
+                };
+            }
+
+            const data = res.data?.data || res.data || {};
+            const supplierOrderId = String(data.order_id || data.id || order.supplier_order_id || '');
+            const rawStatus = data.status || 'Received';
+            const mapped = mapMatrixStatus(rawStatus);
+
+            const updateFields = {
+                supplier_provider: 'matrix',
+                supplier_order_id: supplierOrderId || null,
+                supplier_status: mapped.supplierStatus,
+                supplier_response: JSON.stringify(res.data),
+                supplier_last_checked_at: new Date(),
+                supplier_failure_reason: mapped.orderStatus === 'failed' ? (data.reason || data.message || 'Order rejected by supplier') : null,
+                updated_at: new Date()
+            };
+
+            const isSimulated = isTestModeResponse(data, cfg, res.data);
+            if (mapped.orderStatus && !(mapped.orderStatus === 'completed' && isSimulated)) {
+                updateFields.status = mapped.orderStatus;
+            }
+
+            await Order.updateOne({ id: order.id }, { $set: updateFields });
+
+            return {
+                success: mapped.orderStatus !== 'failed',
+                mode: cfg.mode,
+                test_mode_isolated: isSimulated,
+                supplier_order_id: supplierOrderId,
+                status: mapped.supplierStatus,
+                order_status: updateFields.status || order.status,
+                message: mapped.orderStatus === 'failed'
+                    ? `Supplier rejected order: ${updateFields.supplier_failure_reason}`
+                    : `Order submitted to Matrix (${cfg.mode.toUpperCase()} mode). Status: ${mapped.supplierStatus}`,
+                raw: res.data
+            };
+        } catch (err) {
+            // Network timeout / drop is ambiguous — lock as TIMEOUT_UNKNOWN to block blind retry
+            await Order.updateOne(
+                { id: order.id },
+                {
+                    $set: {
+                        supplier_provider: 'matrix',
+                        supplier_status: 'TIMEOUT_UNKNOWN',
+                        supplier_failure_reason: err.message,
+                        supplier_response: JSON.stringify({ error: err.message }),
+                        supplier_last_checked_at: new Date(),
+                        updated_at: new Date()
+                    }
+                }
+            );
+            return {
+                success: false,
+                code: 'MANUAL_REVIEW_REQUIRED',
+                status: 'TIMEOUT_UNKNOWN',
+                message: `Supplier request timed out or failed ambiguously (${err.message}). Blind retry is blocked pending manual review.`
+            };
+        }
+    }
+
+    /**
+     * GET /orders/{order_id} — Poll Matrix Reseller API for latest order status
+     */
+    async checkOrderStatus(order) {
+        if (!order || !order.supplier_order_id) {
+            return {
+                success: false,
+                message: 'Order has no supplier_order_id to check.'
+            };
+        }
+
+        const cfg = this.getMatrixConfig();
+        if (!cfg.configured) {
+            return {
+                success: false,
+                message: 'MATRIX_API_KEY is not configured in backend environment variables.'
+            };
+        }
+
+        try {
+            const res = await this._matrixRequest(
+                'GET',
+                `/orders/${encodeURIComponent(order.supplier_order_id)}`
+            );
+
+            if (!res.ok) {
+                const errMsg = res.data?.message || res.data?.error || `HTTP ${res.statusCode}`;
+                await Order.updateOne(
+                    { id: order.id },
+                    {
+                        $set: {
+                            supplier_last_checked_at: new Date(),
+                            supplier_failure_reason: errMsg,
+                            updated_at: new Date()
+                        }
+                    }
+                );
+                return { success: false, message: errMsg };
+            }
+
+            const data = res.data?.data || res.data || {};
+            const mapped = mapMatrixStatus(data.status);
+            const updateFields = {
+                supplier_status: mapped.supplierStatus,
+                supplier_response: JSON.stringify(res.data),
+                supplier_last_checked_at: new Date(),
+                supplier_failure_reason: mapped.orderStatus === 'failed'
+                    ? (data.reason || data.message || 'Rejected by supplier')
+                    : null,
+                updated_at: new Date()
+            };
+
+            const isSimulated = isTestModeResponse(data, cfg, res.data);
+            // Only update customer order status if payment is verified, and never complete a real order from a test-mode response
+            if (
+                mapped.orderStatus &&
+                (mapped.orderStatus !== 'completed' || (order.payment_verified === 'verified' && !isSimulated))
+            ) {
+                updateFields.status = mapped.orderStatus;
+            }
+
+            const updated = await Order.findOneAndUpdate(
+                { id: order.id },
+                { $set: updateFields },
+                { returnDocument: 'after' }
+            ).lean();
+
+            return {
+                success: true,
+                status: mapped.supplierStatus,
+                order: updated,
+                raw: res.data
+            };
+        } catch (err) {
+            return {
+                success: false,
+                message: err.message
+            };
+        }
+    }
+
+    /**
+     * Verify Matrix Webhook HMAC-SHA256 signature using rawBody, X-Matrix-Timestamp and X-Matrix-Signature.
+     * Strictly rejects missing rawBody and invalid/non-numeric or expired (>5 min) timestamps.
+     */
+    verifyWebhookSignature(rawBody, timestampHeader, signatureHeader) {
+        const cfg = this.getMatrixConfig();
+        if (!cfg.webhookSecret) {
+            return { valid: false, reason: 'Webhook secret is not configured.' };
+        }
+        if (typeof rawBody !== 'string' || rawBody.length === 0) {
+            return { valid: false, reason: 'Missing raw request body for signature verification.' };
+        }
+        if (!timestampHeader || !signatureHeader) {
+            return { valid: false, reason: 'Missing X-Matrix-Timestamp or X-Matrix-Signature header.' };
+        }
+
+        const tsString = String(timestampHeader).trim();
+        if (!/^\d+$/.test(tsString)) {
+            return { valid: false, reason: 'Invalid X-Matrix-Timestamp format.' };
+        }
+        const tsNum = Number(tsString);
+        if (!Number.isSafeInteger(tsNum) || tsNum <= 0) {
+            return { valid: false, reason: 'Invalid X-Matrix-Timestamp value.' };
+        }
+        const tsMs = tsString.length <= 10 ? tsNum * 1000 : tsNum;
+        const ageMs = Math.abs(Date.now() - tsMs);
+        if (ageMs > 5 * 60 * 1000) {
+            return { valid: false, reason: 'Webhook timestamp expired (replay window exceeded).' };
+        }
+
+        const providedSig = String(signatureHeader).trim().replace(/^sha256=/i, '').toLowerCase();
+        if (!/^[a-f0-9]{64}$/.test(providedSig)) {
+            return { valid: false, reason: 'Malformed X-Matrix-Signature format.' };
+        }
+
+        const signedPayload = `${tsString}.${rawBody}`;
+        const expectedSig = crypto
+            .createHmac('sha256', cfg.webhookSecret)
+            .update(signedPayload, 'utf8')
+            .digest('hex')
+            .toLowerCase();
+
+        const valid = crypto.timingSafeEqual(
+            Buffer.from(providedSig, 'hex'),
+            Buffer.from(expectedSig, 'hex')
+        );
+
+        return valid
+            ? { valid: true }
+            : { valid: false, reason: 'Invalid webhook signature.' };
+    }
+
+    /**
+     * Parse official Matrix webhook payload fields safely.
+     */
+    parseWebhookPayload(payload, eventIdHeader = '') {
+        const data = (payload && typeof payload.data === 'object' && payload.data !== null)
+            ? payload.data
+            : (payload && typeof payload === 'object' ? payload : {});
+        const payloadId = payload?.id !== undefined && payload?.id !== null ? String(payload.id).trim() : '';
+        const headerEventId = String(eventIdHeader || '').trim();
+        const eventId = headerEventId || payloadId;
+        const type = payload?.type ? String(payload.type).trim() : (payload?.event ? String(payload.event).trim() : '');
+        const createdAt = payload?.created_at ? String(payload.created_at).trim() : null;
+        const supplierOrderId = data.order_id !== undefined && data.order_id !== null
+            ? String(data.order_id).trim()
+            : (data.id !== undefined && data.id !== null && data.id !== payloadId ? String(data.id).trim() : '');
+        const clientOrderId = data.client_order_id !== undefined && data.client_order_id !== null
+            ? String(data.client_order_id).trim()
+            : '';
+        const status = data.status ? String(data.status).trim() : '';
+
+        return {
+            eventId,
+            payloadId: payloadId || null,
+            type: type || null,
+            createdAt,
+            supplierOrderId,
+            clientOrderId,
+            status,
+            data
+        };
+    }
+
+    /**
+     * Process verified Matrix webhook payload idempotently and update matching Order safely.
+     * Supports X-Matrix-Event-Id deduplication and client_order_id + supplier_order_id mapping
+     * (including safe TIMEOUT_UNKNOWN recovery and conflict rejection).
+     */
+    async handleWebhookEvent(payload, options = {}) {
+        const parsed = this.parseWebhookPayload(payload, options.eventIdHeader);
+        const { eventId, payloadId, type, createdAt, supplierOrderId, clientOrderId, status, data } = parsed;
+
+        if (!supplierOrderId && !clientOrderId) {
+            return { updated: false, duplicate: false, conflict: false, reason: 'Missing data.order_id and data.client_order_id in webhook payload.' };
+        }
+
+        // Duplicate event protection via unique WebhookEvent.event_id
+        if (eventId) {
+            try {
+                await WebhookEvent.create({
+                    event_id: eventId,
+                    payload_id: payloadId,
+                    type,
+                    supplier_order_id: supplierOrderId || null,
+                    client_order_id: clientOrderId || null,
+                    status: status || null,
+                    created_at_supplier: createdAt,
+                    outcome: 'processing',
+                    received_at: new Date()
+                });
+            } catch (err) {
+                if (err && err.code === 11000) {
+                    return {
+                        updated: false,
+                        duplicate: true,
+                        conflict: false,
+                        event_id: eventId,
+                        reason: `Duplicate webhook event ignored (${eventId}).`
+                    };
+                }
+                throw err;
+            }
+        }
+
+        const markEvent = async (outcome, orderId = null) => {
+            if (!eventId) return;
+            await WebhookEvent.updateOne(
+                { event_id: eventId },
+                { $set: { outcome, order_id: orderId } }
+            ).catch(() => {});
+        };
+
+        // Safe order lookup using BOTH supplier_order_id and client_order_id
+        const bySupplierId = supplierOrderId
+            ? await Order.findOne({ supplier_order_id: supplierOrderId })
+            : null;
+        const byClientOrderId = clientOrderId
+            ? await Order.findOne({ supplier_idempotency_key: clientOrderId })
+            : null;
+
+        if (bySupplierId && byClientOrderId && bySupplierId.id !== byClientOrderId.id) {
+            const reason = `Conflicting webhook mapping: order_id ${supplierOrderId} matches ${bySupplierId.id} but client_order_id ${clientOrderId} matches ${byClientOrderId.id}.`;
+            await markEvent('conflict', null);
+            return { updated: false, duplicate: false, conflict: true, reason };
+        }
+
+        const order = bySupplierId || byClientOrderId;
+        if (!order) {
+            await markEvent('unmatched', null);
+            return {
+                updated: false,
+                duplicate: false,
+                conflict: false,
+                reason: `No order found for supplier_order_id=${supplierOrderId || 'none'} / client_order_id=${clientOrderId || 'none'}.`
+            };
+        }
+
+        // Prevent silent overwrite if stored supplier_order_id conflicts with payload
+        if (supplierOrderId && order.supplier_order_id && order.supplier_order_id !== supplierOrderId) {
+            const reason = `Conflicting supplier_order_id for Order ${order.id}: stored=${order.supplier_order_id}, webhook=${supplierOrderId}.`;
+            await markEvent('conflict', order.id);
+            return { updated: false, duplicate: false, conflict: true, reason };
+        }
+
+        const mapped = mapMatrixStatus(status || type);
+        const now = new Date();
+        const updateFields = {
+            supplier_provider: 'matrix',
+            supplier_status: mapped.supplierStatus,
+            supplier_response: JSON.stringify(payload),
+            supplier_last_checked_at: now,
+            supplier_failure_reason: mapped.orderStatus === 'failed'
+                ? (data.reason || data.message || 'Rejected by supplier webhook')
+                : null,
+            last_webhook_event_id: eventId || order.last_webhook_event_id || null,
+            last_webhook_at: now,
+            updated_at: now
+        };
+
+        // Backfill supplier_order_id when matched via client_order_id (e.g. TIMEOUT_UNKNOWN or delayed response recovery)
+        if (supplierOrderId && !order.supplier_order_id) {
+            updateFields.supplier_order_id = supplierOrderId;
+        }
+        if (clientOrderId && !order.supplier_idempotency_key) {
+            updateFields.supplier_idempotency_key = clientOrderId;
+        }
+
+        // Do not regress an already completed/SUCCESS order back to processing/pending
+        const alreadyFinalSuccess = order.supplier_status === 'SUCCESS' || order.status === 'completed';
+        if (alreadyFinalSuccess && mapped.supplierStatus !== 'SUCCESS') {
+            await markEvent('ignored_stale', order.id);
+            return {
+                updated: false,
+                duplicate: false,
+                conflict: false,
+                order: order.toObject ? order.toObject() : order,
+                reason: `Ignored stale webhook status (${mapped.supplierStatus}) for already completed Order ${order.id}.`
+            };
+        }
+
+        const cfg = this.getMatrixConfig();
+        const isSimulated = isTestModeResponse(data, cfg, payload);
+        if (
+            mapped.orderStatus &&
+            (mapped.orderStatus !== 'completed' || (order.payment_verified === 'verified' && !isSimulated))
+        ) {
+            updateFields.status = mapped.orderStatus;
+        }
+
+        const updatedOrder = await Order.findOneAndUpdate(
+            { id: order.id },
+            { $set: updateFields },
+            { returnDocument: 'after' }
+        ).lean();
+
+        await markEvent('updated', order.id);
+        return {
+            updated: true,
+            duplicate: false,
+            conflict: false,
+            recovered_from_timeout: order.supplier_status === 'TIMEOUT_UNKNOWN',
+            order: updatedOrder
+        };
+    }
+
+    /**
+     * Acquire an atomic distributed lock in MongoDB with lease expiry (safe across serverless instances).
+     */
+    async _acquireDistributedLock(lockKey, leaseMs, owner) {
+        const now = new Date();
+        const expiresAt = new Date(now.getTime() + Math.max(5000, Number(leaseMs) || 4 * 60 * 1000));
+        try {
+            const acquired = await DistributedLock.findOneAndUpdate(
+                {
+                    key: lockKey,
+                    $or: [
+                        { locked_until: null },
+                        { locked_until: { $lte: now } },
+                        { locked_until: { $exists: false } }
+                    ]
+                },
+                {
+                    $set: {
+                        owner,
+                        locked_until: expiresAt,
+                        updated_at: now
+                    }
+                },
+                { upsert: true, returnDocument: 'after' }
+            ).lean();
+            return Boolean(acquired && acquired.owner === owner);
+        } catch (err) {
+            // Concurrent upsert race on unique lock key means another instance won the lock
+            if (err && err.code === 11000) {
+                return false;
+            }
+            throw err;
+        }
+    }
+
+    async _releaseDistributedLock(lockKey, owner) {
+        await DistributedLock.updateOne(
+            { key: lockKey, owner },
+            { $set: { owner: null, locked_until: null, updated_at: new Date() } }
+        ).catch(() => {});
+    }
+
+    /**
+     * Read-only polling fallback for delayed or missing webhooks.
+     * Strictly uses GET /orders/{supplier_order_id} with safe age limits and an atomic MongoDB distributed lock.
+     */
+    async pollDelayedOrders({
+        minAgeMs = 2 * 60 * 1000,
+        maxAgeMs = 48 * 60 * 60 * 1000,
+        limit = 20,
+        leaseMs = 4 * 60 * 1000,
+        lockKey = 'matrix_delayed_order_polling'
+    } = {}) {
+        const owner = `poll-${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
+        const locked = await this._acquireDistributedLock(lockKey, leaseMs, owner);
+        if (!locked) {
+            return { skipped: true, reason: 'Polling lock is currently held by another instance.', checked: 0, updated: 0, errors: 0 };
+        }
+
+        try {
+            const now = Date.now();
+            const olderThan = new Date(now - Math.max(0, Number(minAgeMs) || 0));
+            const newerThan = new Date(now - Math.max(60 * 1000, Number(maxAgeMs) || 48 * 60 * 60 * 1000));
+            const safeLimit = Math.min(Math.max(1, Number(limit) || 20), 50);
+
+            const candidates = await Order.find({
+                supplier_provider: 'matrix',
+                supplier_order_id: { $type: 'string', $gt: '' },
+                supplier_status: { $in: ['DISPATCHING', 'RECEIVED', 'PROCESSING', 'PENDING', 'TIMEOUT_UNKNOWN'] },
+                updated_at: { $lte: olderThan, $gte: newerThan }
+            }).sort({ updated_at: 1 }).limit(safeLimit).lean();
+
+            let checked = 0;
+            let updated = 0;
+            let errors = 0;
+            const results = [];
+
+            for (const order of candidates) {
+                checked += 1;
+                const res = await this.checkOrderStatus(order);
+                if (res.success) {
+                    updated += 1;
+                } else {
+                    errors += 1;
+                }
+                results.push({ id: order.id, success: Boolean(res.success), status: res.status || null });
+            }
+
+            return { skipped: false, checked, updated, errors, results };
+        } finally {
+            await this._releaseDistributedLock(lockKey, owner);
+        }
+    }
+
+    async _matrixRequest(method, path, body = null, extraHeaders = {}) {
+        const cfg = this.getMatrixConfig();
+        const url = new URL(`${cfg.baseUrl}${path}`);
+        const payload = body !== null ? JSON.stringify(body) : null;
+
+        const headers = {
+            'Authorization': `Bearer ${cfg.apiKey}`,
+            'Accept': 'application/json',
+            ...extraHeaders
+        };
+        if (payload !== null) {
+            headers['Content-Type'] = 'application/json';
+            headers['Content-Length'] = Buffer.byteLength(payload);
+        }
+
+        return this._makeRequest(url, { method, headers }, payload);
     }
 
     _makeRequest(url, options, postData = null) {
         return new Promise((resolve, reject) => {
             const client = url.protocol === 'https:' ? https : http;
             const req = client.request(url, options, (res) => {
-                let data = '';
-                res.on('data', chunk => data += chunk);
+                let raw = '';
+                res.on('data', chunk => { raw += chunk; });
                 res.on('end', () => {
+                    const statusCode = res.statusCode || 500;
+                    const ok = statusCode >= 200 && statusCode < 300;
                     try {
-                        const parsed = JSON.parse(data);
-                        resolve(parsed);
-                    } catch (e) {
-                        resolve({ raw: data, statusCode: res.statusCode });
+                        const parsed = raw ? JSON.parse(raw) : {};
+                        resolve({ ok, statusCode, data: parsed });
+                    } catch {
+                        resolve({ ok, statusCode, data: { raw } });
                     }
                 });
             });
 
             req.on('error', (err) => reject(err));
-            req.setTimeout(10000, () => {
+            req.setTimeout(15000, () => {
                 req.destroy();
-                reject(new Error('Supplier API request timed out (10s)'));
+                reject(new Error('Matrix API request timed out (15s)'));
             });
 
-            if (postData) {
+            if (postData !== null) {
                 req.write(postData);
             }
             req.end();
@@ -218,3 +1162,6 @@ class SupplierService {
 }
 
 module.exports = new SupplierService();
+module.exports.mapMatrixStatus = mapMatrixStatus;
+module.exports.validateReadOnlyMatrixUrl = validateReadOnlyMatrixUrl;
+module.exports.LOCKED_DISPATCH_STATUSES = LOCKED_DISPATCH_STATUSES;

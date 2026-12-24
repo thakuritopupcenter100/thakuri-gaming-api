@@ -12,7 +12,10 @@ const {
     Order,
     PaymentAccount,
     SupplierSettings,
-    SiteSettings
+    SiteSettings,
+    Media,
+    WebhookEvent,
+    DistributedLock
 } = require('./models');
 
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/thakuri_gaming';
@@ -47,9 +50,10 @@ async function connectDB(customUri) {
     }
 
     try {
-        await mongoose.connect(uri, {
-            serverSelectionTimeoutMS: 10000
-        });
+        const connectOptions = process.env.VERCEL
+            ? { serverSelectionTimeoutMS: 10000 }
+            : { serverSelectionTimeoutMS: 20000, family: 4 };
+        await mongoose.connect(uri, connectOptions);
         isConnected = true;
         console.log(`🍃 Connected to MongoDB: ${uri.replace(/\/\/([^:]+):([^@]+)@/, '//***:***@')}`);
 
@@ -64,42 +68,45 @@ async function connectDB(customUri) {
 
 async function seedInitialData() {
     try {
-        // 1. Seed Admin User
-        const adminCheck = await User.findOne({ email: 'admin@thakuri.com' });
-        if (!adminCheck) {
-            const { hash, salt } = hashPassword('Admin@12345');
-            const adminId = await getNextSequence('user_id');
-            await User.create({
-                id: adminId,
-                name: 'Admin Thakuri',
-                email: 'admin@thakuri.com',
-                phone: '9717877741',
-                password_hash: hash,
-                salt: salt,
-                role: 'admin',
-                wallet_balance: 5000.0,
-                status: 'active'
-            });
-            console.log('-> MongoDB: Seeded Admin User (admin@thakuri.com / Admin@12345)');
-        }
+        // Never auto-seed default Admin or Demo User accounts with hardcoded passwords in production
+        if (['development', 'test'].includes(process.env.NODE_ENV)) {
+            // 1. Seed Admin User (non-production only)
+            const adminCheck = await User.findOne({ email: 'admin@thakuri.com' });
+            if (!adminCheck) {
+                const { hash, salt } = hashPassword('Admin@12345');
+                const adminId = await getNextSequence('user_id');
+                await User.create({
+                    id: adminId,
+                    name: 'Admin Thakuri',
+                    email: 'admin@thakuri.com',
+                    phone: '9717877741',
+                    password_hash: hash,
+                    salt: salt,
+                    role: 'admin',
+                    wallet_balance: 5000.0,
+                    status: 'active'
+                });
+                console.log('-> MongoDB: Seeded default admin user (credentials not logged).');
+            }
 
-        // Demo Gamer User
-        const userCheck = await User.findOne({ email: 'gamer@thakuri.com' });
-        if (!userCheck) {
-            const { hash, salt } = hashPassword('Gamer@123');
-            const userId = await getNextSequence('user_id');
-            await User.create({
-                id: userId,
-                name: 'Suman Thapa',
-                email: 'gamer@thakuri.com',
-                phone: '9812345678',
-                password_hash: hash,
-                salt: salt,
-                role: 'user',
-                wallet_balance: 1200.0,
-                status: 'active'
-            });
-            console.log('-> MongoDB: Seeded Demo Gamer User (gamer@thakuri.com / Gamer@123)');
+            // Demo Gamer User (non-production only)
+            const userCheck = await User.findOne({ email: 'gamer@thakuri.com' });
+            if (!userCheck) {
+                const { hash, salt } = hashPassword('Gamer@123');
+                const userId = await getNextSequence('user_id');
+                await User.create({
+                    id: userId,
+                    name: 'Suman Thapa',
+                    email: 'gamer@thakuri.com',
+                    phone: '9812345678',
+                    password_hash: hash,
+                    salt: salt,
+                    role: 'user',
+                    wallet_balance: 1200.0,
+                    status: 'active'
+                });
+                console.log('-> MongoDB: Seeded default demo gamer user (credentials not logged).');
+            }
         }
 
         // 2. Seed Default Games & Packages
@@ -400,72 +407,81 @@ async function seedInitialData() {
             console.log('-> MongoDB: Seeded site settings.');
         }
 
-        // 6. Seed Demo Orders for preview
-        const orderCount = await Order.countDocuments();
-        if (orderCount === 0) {
-            await Order.create([
-                {
-                    id: 'TK-100891',
-                    user_name: 'Aayush Shrestha',
-                    user_phone: '9801234567',
-                    user_email: 'aayush@gmail.com',
-                    game_id: 1,
-                    game_name: 'Free Fire',
-                    package_id: 2,
-                    package_name: '240 Diamonds',
-                    amount_currency: 'Diamonds',
-                    price: 220,
-                    player_id: '1982736450',
-                    server_id: '',
-                    payment_method: 'esewa',
-                    transaction_code: 'ESW-99812401',
-                    screenshot_path: '/assets/demo-receipt.png',
-                    status: 'completed',
-                    supplier_order_id: 'SML-908123',
-                    supplier_status: 'SUCCESS'
-                },
-                {
-                    id: 'TK-100892',
-                    user_name: 'Bikash Gurung',
-                    user_phone: '9841928374',
-                    user_email: 'bikash@gmail.com',
-                    game_id: 3,
-                    game_name: 'Mobile Legends: Bang Bang',
-                    package_id: 7,
-                    package_name: 'Weekly Diamond Pass',
-                    amount_currency: 'Diamonds',
-                    price: 275,
-                    player_id: '87654321',
-                    server_id: '2024',
-                    payment_method: 'khalti',
-                    transaction_code: 'KHL-77123940',
-                    screenshot_path: '/assets/demo-receipt.png',
-                    status: 'pending',
-                    supplier_order_id: null,
-                    supplier_status: null
-                },
-                {
-                    id: 'TK-100893',
-                    user_name: 'Rohan Rai',
-                    user_phone: '9861002938',
-                    user_email: 'rohan@gmail.com',
-                    game_id: 2,
-                    game_name: 'PUBG Mobile',
-                    package_id: 3,
-                    package_name: '660 UC',
-                    amount_currency: 'UC',
-                    price: 1350,
-                    player_id: '5192837461',
-                    server_id: '',
-                    payment_method: 'bank_transfer',
-                    transaction_code: 'FP-10928374',
-                    screenshot_path: '/assets/demo-receipt.png',
-                    status: 'processing',
-                    supplier_order_id: 'SML-908124',
-                    supplier_status: 'PROCESSING'
-                }
-            ]);
-            console.log('-> MongoDB: Seeded demo orders.');
+        // 6. Seed Demo Orders only once on a truly fresh database (never re-seed after admin deletes orders)
+        const demoOrdersSeeded = await Counter.findById('demo_orders_seeded').lean();
+        if (!demoOrdersSeeded) {
+            const orderCount = await Order.countDocuments();
+            const hasExistingUsersOrSettings = Boolean(adminCheck || userCheck || gamesCount > 0);
+            if (orderCount === 0 && !hasExistingUsersOrSettings) {
+                await Order.create([
+                    {
+                        id: 'TK-100891',
+                        user_name: 'Aayush Shrestha',
+                        user_phone: '9801234567',
+                        user_email: 'aayush@gmail.com',
+                        game_id: 1,
+                        game_name: 'Free Fire',
+                        package_id: 2,
+                        package_name: '240 Diamonds',
+                        amount_currency: 'Diamonds',
+                        price: 220,
+                        player_id: '1982736450',
+                        server_id: '',
+                        payment_method: 'esewa',
+                        transaction_code: 'ESW-99812401',
+                        screenshot_path: '/assets/demo-receipt.png',
+                        status: 'completed',
+                        supplier_order_id: 'SML-908123',
+                        supplier_status: 'SUCCESS'
+                    },
+                    {
+                        id: 'TK-100892',
+                        user_name: 'Bikash Gurung',
+                        user_phone: '9841928374',
+                        user_email: 'bikash@gmail.com',
+                        game_id: 3,
+                        game_name: 'Mobile Legends: Bang Bang',
+                        package_id: 7,
+                        package_name: 'Weekly Diamond Pass',
+                        amount_currency: 'Diamonds',
+                        price: 275,
+                        player_id: '87654321',
+                        server_id: '2024',
+                        payment_method: 'khalti',
+                        transaction_code: 'KHL-77123940',
+                        screenshot_path: '/assets/demo-receipt.png',
+                        status: 'pending',
+                        supplier_order_id: null,
+                        supplier_status: null
+                    },
+                    {
+                        id: 'TK-100893',
+                        user_name: 'Rohan Rai',
+                        user_phone: '9861002938',
+                        user_email: 'rohan@gmail.com',
+                        game_id: 2,
+                        game_name: 'PUBG Mobile',
+                        package_id: 3,
+                        package_name: '660 UC',
+                        amount_currency: 'UC',
+                        price: 1350,
+                        player_id: '5192837461',
+                        server_id: '',
+                        payment_method: 'bank_transfer',
+                        transaction_code: 'FP-10928374',
+                        screenshot_path: '/assets/demo-receipt.png',
+                        status: 'processing',
+                        supplier_order_id: 'SML-908124',
+                        supplier_status: 'PROCESSING'
+                    }
+                ]);
+                console.log('-> MongoDB: Seeded demo orders.');
+            }
+            await Counter.findByIdAndUpdate(
+                'demo_orders_seeded',
+                { $setOnInsert: { seq: 1 } },
+                { upsert: true }
+            );
         }
     } catch (err) {
         console.error('MongoDB Seeding error:', err);
@@ -483,6 +499,9 @@ module.exports = {
     PaymentAccount,
     SupplierSettings,
     SiteSettings,
+    Media,
+    WebhookEvent,
+    DistributedLock,
     hashPassword,
     verifyPassword,
     mongoose

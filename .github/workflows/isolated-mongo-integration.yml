@@ -1,0 +1,48 @@
+name: Isolated MongoDB 7 Integration Tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mongo-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      NODE_ENV: test
+      TEST_MONGODB_URI: mongodb://127.0.0.1:27017/thakuri_isolated_integration_test
+      MATRIX_ALLOW_LIVE: "false"
+      MATRIX_AUTO_DISPATCH: "false"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: thakuri-gaming-api/package-lock.json
+
+      - name: Install backend dependencies
+        working-directory: thakuri-gaming-api
+        run: npm ci --ignore-scripts
+
+      - name: Run isolated MongoDB 7 integration tests
+        working-directory: thakuri-gaming-api
+        run: node test/mongo_integration_test.js
