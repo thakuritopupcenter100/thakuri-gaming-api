@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useToast } from '../context/ToastContext.jsx'
 
 // Admin sections
 import AdminOrders from './admin/AdminOrders.jsx'
@@ -8,6 +9,7 @@ import AdminGames from './admin/AdminGames.jsx'
 import AdminUsers from './admin/AdminUsers.jsx'
 import AdminSettings from './admin/AdminSettings.jsx'
 import AdminDashboard from './admin/AdminDashboard.jsx'
+import AdminWebsiteEditor from './admin/AdminWebsiteEditor.jsx'
 
 const NAV_ITEMS = [
   { id: 'dashboard', label: '📊 Dashboard', icon: '📊' },
@@ -25,7 +27,33 @@ export default function AdminPage() {
   const [pinInput, setPinInput] = useState('')
   const [pinError, setPinError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [ordersPaused, setOrdersPaused] = useState(false)
+  const [pauseLoading, setPauseLoading] = useState(false)
+  const [editorToken, setEditorToken] = useState('')
+  const [showEditorPrompt, setShowEditorPrompt] = useState(false)
+  const [editorPassword, setEditorPassword] = useState('')
+  const [editorPasswordError, setEditorPasswordError] = useState('')
+  const [editorUnlocking, setEditorUnlocking] = useState(false)
   const navigate = useNavigate()
+  const { showToast } = useToast()
+
+  const fetchServiceStatus = useCallback(async () => {
+    const token = localStorage.getItem('tk_admin_token')
+    if (!token) return
+    try {
+      const res = await fetch('/api/admin/service-status', {
+        headers: { Authorization: `Bearer ${token}` }
+      })
+      if (res.status === 401) {
+        sessionStorage.removeItem('admin_auth')
+        localStorage.removeItem('tk_admin_token')
+        setAdminUser(null)
+        return
+      }
+      const data = await res.json()
+      if (data.success) setOrdersPaused(Boolean(data.orders_paused))
+    } catch {}
+  }, [])
 
   useEffect(() => {
     const adminAuth = sessionStorage.getItem('admin_auth')
@@ -35,6 +63,105 @@ export default function AdminPage() {
     }
     setAuthChecked(true)
   }, [])
+
+  useEffect(() => {
+    if (adminUser) fetchServiceStatus()
+  }, [adminUser, fetchServiceStatus])
+
+  async function handleToggleAllGames() {
+    if (pauseLoading) return
+    const token = localStorage.getItem('tk_admin_token')
+    if (!token) {
+      showToast('Admin login required', 'error')
+      return
+    }
+    setPauseLoading(true)
+    try {
+      const res = await fetch('/api/admin/toggle-games-pause', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        }
+      })
+      if (res.status === 401) {
+        sessionStorage.removeItem('admin_auth')
+        localStorage.removeItem('tk_admin_token')
+        setAdminUser(null)
+        showToast('Session expired. Please login again.', 'error')
+        return
+      }
+      const data = await res.json()
+      if (res.ok && data.success) {
+        setOrdersPaused(Boolean(data.orders_paused))
+        showToast(data.message || (data.orders_paused ? 'All games paused!' : 'All games resumed!'), data.orders_paused ? 'warning' : 'success')
+      } else {
+        showToast(data.error || 'Failed to toggle games status', 'error')
+      }
+    } catch {
+      showToast('Network error', 'error')
+    } finally {
+      setPauseLoading(false)
+    }
+  }
+
+  function handleOpenWebsiteEditor() {
+    if (activeSection === 'website-editor') {
+      setEditorToken('')
+      setActiveSection('dashboard')
+      return
+    }
+    setEditorPassword('')
+    setEditorPasswordError('')
+    setShowEditorPrompt(true)
+  }
+
+  async function handleUnlockWebsiteEditor(e) {
+    e.preventDefault()
+    if (editorUnlocking) return
+    const token = localStorage.getItem('tk_admin_token')
+    if (!token) {
+      showToast('Admin login required', 'error')
+      setShowEditorPrompt(false)
+      setAdminUser(null)
+      return
+    }
+    setEditorUnlocking(true)
+    setEditorPasswordError('')
+    try {
+      const res = await fetch('/api/admin/website-editor/unlock', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ password: editorPassword })
+      })
+      if (res.status === 401 && !res.headers.get('content-type')?.includes('application/json')) {
+        setEditorPasswordError('Incorrect password')
+        return
+      }
+      const data = await res.json()
+      if (res.ok && data.success && data.editor_token) {
+        setEditorToken(data.editor_token)
+        setEditorPassword('')
+        setShowEditorPrompt(false)
+        setActiveSection('website-editor')
+      } else if (res.status === 401 && data.error && data.error !== 'Incorrect password') {
+        sessionStorage.removeItem('admin_auth')
+        localStorage.removeItem('tk_admin_token')
+        setShowEditorPrompt(false)
+        setAdminUser(null)
+        showToast('Session expired. Please login again.', 'error')
+      } else {
+        setEditorPasswordError(data.error || 'Incorrect password')
+      }
+    } catch {
+      setEditorPasswordError('Could not connect to server')
+    } finally {
+      setEditorUnlocking(false)
+    }
+  }
 
   async function handleAdminLogin(e) {
     e.preventDefault()
@@ -69,8 +196,8 @@ export default function AdminPage() {
 
   if (!adminUser) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-dark)' }}>
-        <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: '40px', width: '100%', maxWidth: 380 }}>
+      <div className="admin-login-screen">
+        <div className="admin-login-card">
           <div style={{ textAlign: 'center', marginBottom: 25 }}>
             <div style={{ fontSize: '2.5rem', marginBottom: 10 }}>🛡️</div>
             <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.8rem', fontWeight: 800 }}>Admin Access</h1>
@@ -88,7 +215,7 @@ export default function AdminPage() {
             </button>
           </form>
           <div style={{ textAlign: 'center', marginTop: 15 }}>
-            <a href="/" style={{ color: 'var(--text-muted)', fontSize: '0.85rem', textDecoration: 'none' }}>← Back to Home</a>
+            <a href="/" className="admin-back-link">← Back to Home</a>
           </div>
         </div>
       </div>
@@ -103,6 +230,30 @@ export default function AdminPage() {
       case 'games': return <AdminGames />
       case 'users': return <AdminUsers />
       case 'settings': return <AdminSettings />
+      case 'website-editor':
+        return (
+          <AdminWebsiteEditor
+            editorToken={editorToken}
+            onEditorLocked={() => {
+              setEditorToken('')
+              setActiveSection('dashboard')
+              setEditorPassword('')
+              setEditorPasswordError('')
+              setShowEditorPrompt(true)
+            }}
+            onAuthExpired={() => {
+              sessionStorage.removeItem('admin_auth')
+              localStorage.removeItem('tk_admin_token')
+              setEditorToken('')
+              setAdminUser(null)
+              showToast('Session expired. Please login again.', 'error')
+            }}
+            onClose={() => {
+              setEditorToken('')
+              setActiveSection('dashboard')
+            }}
+          />
+        )
       default: return <AdminDashboard />
     }
   }
@@ -162,8 +313,102 @@ export default function AdminPage() {
             🚪 Exit
           </button>
         </div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
+          <div style={{ fontSize: '0.85rem', fontWeight: 700, color: ordersPaused ? '#fca5a5' : 'var(--accent-green)', paddingTop: 4 }}>
+            {ordersPaused ? '⏸ Service Temporarily Paused — All new orders stopped' : '● All Games Accepting Orders'}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${activeSection === 'website-editor' ? 'btn-primary' : 'btn-outline'}`}
+                  style={{ fontSize: '0.75rem', padding: '5px 10px', minHeight: 'auto' }}
+                  onClick={handleOpenWebsiteEditor}
+                >
+                  ⚙ WEBSITE EDITOR
+                </button>
+              </div>
+              <div style={{ fontSize: '0.68rem', lineHeight: 1.3, color: 'var(--text-muted)', textAlign: 'right' }}>
+                <div>अनावश्यक रूपमा क्लिक नगर्नुहोस्।</div>
+                <div>Do not click unless necessary.</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`btn btn-sm ${ordersPaused ? 'btn-primary' : 'btn-danger'}`}
+              onClick={handleToggleAllGames}
+              disabled={pauseLoading}
+            >
+              {pauseLoading ? '⏳ Updating...' : ordersPaused ? '▶ RESUME ALL GAMES' : '⏸ PAUSE ALL GAMES'}
+            </button>
+          </div>
+        </div>
         {renderSection()}
       </main>
+
+      {showEditorPrompt && (
+        <div
+          className="we-notice-popup-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Website Editor Password"
+          onClick={() => !editorUnlocking && setShowEditorPrompt(false)}
+        >
+          <div className="we-notice-popup-card" style={{ maxWidth: 400 }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.15rem', fontWeight: 800, color: 'var(--primary-cyan)', margin: 0 }}>
+                🔒 Website Editor Password
+              </h3>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                style={{ minHeight: 'auto', padding: '4px 10px' }}
+                disabled={editorUnlocking}
+                onClick={() => setShowEditorPrompt(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', marginBottom: 14 }}>
+              Enter the Website Editor password to continue.
+            </p>
+            <form onSubmit={handleUnlockWebsiteEditor}>
+              <div className="form-group" style={{ marginBottom: 12 }}>
+                <label className="form-label" htmlFor="we-password-input">Password</label>
+                <input
+                  id="we-password-input"
+                  type="password"
+                  className="form-input"
+                  placeholder="Enter Website Editor password"
+                  value={editorPassword}
+                  onChange={e => { setEditorPassword(e.target.value); setEditorPasswordError('') }}
+                  autoFocus
+                  required
+                />
+              </div>
+              {editorPasswordError && (
+                <p style={{ color: '#fca5a5', fontSize: '0.85rem', fontWeight: 700, marginBottom: 12 }}>
+                  {editorPasswordError}
+                </p>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={editorUnlocking}
+                  onClick={() => setShowEditorPrompt(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={editorUnlocking}>
+                  {editorUnlocking ? 'Verifying...' : '🔓 Unlock Editor'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

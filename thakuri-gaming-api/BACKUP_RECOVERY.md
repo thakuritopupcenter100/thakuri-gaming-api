@@ -5,8 +5,12 @@
 Each backup snapshot created by `scripts/backup.js` captures:
 1. **MongoDB collections** (`db/*.json`):
    - `counters`, `users`, `games`, `packages`, `orders`, `paymentaccounts`, `suppliersettings`, `sitesettings`
-2. **Payment proof uploads** (`uploads/*`):
-   - All uploaded customer payment proof screenshots from `thakuri-gaming-api/uploads/`
+   - `media` (MongoDB binary payment proofs & site assets, serialized safely via base64)
+   - `webhookevents` (Matrix webhook deduplication & audit log)
+   - `distributedlocks` (active polling/dispatch locks)
+   - `passwordaccessrequests`, `passwordaccessaudits` (owner PIN access audit trail)
+2. **Legacy payment proof uploads** (`uploads/*`):
+   - Any local uploaded files from `thakuri-gaming-api/uploads/`
 3. **Manifest** (`manifest.json`):
    - Timestamp, database name, document counts, and upload file count.
 
@@ -20,7 +24,7 @@ Run from `thakuri-gaming-api/`:
 node scripts/backup.js
 ```
 
-For production, schedule this daily (e.g., via Windows Task Scheduler or cron) and copy `backups/` to off-server storage.
+For production, schedule this daily and copy `backups/` to off-server storage.
 
 ## 3. Restoring From a Backup
 
@@ -44,4 +48,4 @@ node scripts/restore.js --from backups/backup-YYYY-MM-DD_HHmmss --confirm --over
 
 ### Step 3: Post-Restore Verification
 1. Start the server (`node server.js`) and check `/api/health`.
-2. Confirm game catalog, payment QR accounts, orders, and `/uploads/<proof>` images load properly.
+2. Confirm game catalog, payment QR accounts, orders, `/api/media/<id>` proofs, and `webhookevents` load properly.

@@ -2,6 +2,7 @@ const { WebSocketServer, WebSocket } = require('ws');
 const { URL } = require('node:url');
 const { verifyToken } = require('./auth_service');
 const { Order } = require('../database/db');
+const { stripInternalOrderFields } = require('../utils/orderSanitizer');
 
 const adminClients = new Set();
 const userClients = new Map(); // userId (number) -> Set<WebSocket>
@@ -62,20 +63,24 @@ function broadcastOrderMessage(orderId, userId, message, adminNotes) {
 
 function broadcastOrderUpdate(order) {
     if (!order || !order.id) return;
-    const payload = {
+    const adminPayload = {
         type: 'order_updated',
         order
     };
 
     for (const client of adminClients) {
-        sendJson(client, payload);
+        sendJson(client, adminPayload);
     }
 
     if (order.user_id != null) {
         const targets = userClients.get(Number(order.user_id));
         if (targets) {
+            const customerPayload = {
+                type: 'order_updated',
+                order: stripInternalOrderFields(order)
+            };
             for (const client of targets) {
-                sendJson(client, payload);
+                sendJson(client, customerPayload);
             }
         }
     }

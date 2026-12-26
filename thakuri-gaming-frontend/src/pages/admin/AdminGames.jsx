@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { useToast } from '../../context/ToastContext.jsx'
 import { getGameLogo } from '../../utils/gameLogos.js'
 import { sortGamePackages } from '../../utils/packageSort.js'
-import AdminMemberships from './AdminMemberships.jsx'
+import { normalizeMatrixVariants } from '../../utils/matrixCatalog.js'
 
 export default function AdminGames() {
   const [games, setGames] = useState([])
@@ -19,10 +19,13 @@ export default function AdminGames() {
   async function fetchGames() {
     setLoading(true)
     try {
-      const res = await fetch('/api/games')
+      const res = await fetch('/api/admin/games', { headers: { Authorization: `Bearer ${token}` } })
       const data = await res.json()
       if (data.success) setGames(data.games || [])
-    } catch {}
+      else showToast(data.error || 'Failed to load games', 'error')
+    } catch {
+      showToast('Network error loading games', 'error')
+    }
     setLoading(false)
   }
 
@@ -98,11 +101,22 @@ export default function AdminGames() {
                 style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover' }}
                 onError={e => e.target.style.display='none'} />
               <div>
-                <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.1rem', fontWeight: 800 }}>{game.name}</h3>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{game.slug} • {game.currency_name}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.1rem', fontWeight: 800 }}>{game.name}</h3>
+                  <span
+                    className={`status-badge ${game.is_available === false ? 'status-cancelled' : 'status-completed'}`}
+                    style={{ fontSize: '0.68rem', padding: '2px 8px' }}
+                  >
+                    {game.availability_status || (game.is_available === false ? 'NOT AVAILABLE' : 'AVAILABLE')}
+                  </span>
+                </div>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                  {game.slug} • {game.currency_name}
+                  {typeof game.available_package_count === 'number' && ` • ${game.available_package_count}/${game.packages.length} Available`}
+                </span>
               </div>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button className="btn btn-primary btn-sm" onClick={() => setPkgModal({ gameId: game.id })}>+ Package</button>
               <button className="btn btn-outline btn-sm" onClick={() => setGameModal(game)}>✏️ Edit</button>
               <button className="btn btn-danger btn-sm" onClick={() => deleteGame(game.id)}>🗑️</button>
@@ -110,28 +124,46 @@ export default function AdminGames() {
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {sortGamePackages(game, game.packages).map(pkg => (
-              <div key={pkg.id} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '8px 14px', display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.85rem' }}>{pkg.name}</div>
-                  <div style={{ color: 'var(--accent-gold)', fontFamily: 'var(--font-heading)', fontSize: '0.9rem' }}>Rs. {pkg.price}</div>
+            {sortGamePackages(game, game.packages).map(pkg => {
+              const isRobloxGame = game.slug === 'roblox' || /roblox/i.test(game.name || '')
+              const showOrig = isRobloxGame
+                ? (pkg.original_price != null && Number(pkg.original_price) > 0)
+                : (pkg.original_price != null && Number(pkg.original_price) > Number(pkg.price))
+              return (
+                <div key={pkg.id} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '8px 12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flex: '1 1 180px', minWidth: 0, maxWidth: '100%' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.85rem' }}>{pkg.name}</div>
+                      <span
+                        className={`status-badge ${pkg.availability_status === 'AVAILABLE' ? 'status-completed' : 'status-cancelled'}`}
+                        style={{ fontSize: '0.62rem', padding: '1px 6px' }}
+                        title={pkg.availability_reason || ''}
+                      >
+                        {pkg.availability_status || (pkg.is_available === false ? 'NOT AVAILABLE' : 'AVAILABLE')}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
+                      {showOrig && (
+                        <span className="package-orig-price" style={{ marginTop: 0 }}>Rs. {pkg.original_price}</span>
+                      )}
+                      <span style={{ color: 'var(--accent-gold)', fontFamily: 'var(--font-heading)', fontSize: '0.9rem' }}>Rs. {pkg.price}</span>
+                      {pkg.matrix_variant_id && (
+                        <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>#{pkg.matrix_variant_id}</span>
+                      )}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 5 }}>
+                    <button className="btn btn-outline btn-sm" style={{ padding: '4px 8px' }}
+                      onClick={() => setPkgModal({ gameId: game.id, pkg })}>✏️</button>
+                    <button className="btn btn-danger btn-sm" style={{ padding: '4px 8px' }}
+                      onClick={() => deletePackage(pkg.id)}>🗑️</button>
+                  </div>
                 </div>
-                <div style={{ display: 'flex', gap: 5 }}>
-                  <button className="btn btn-outline btn-sm" style={{ padding: '4px 8px' }}
-                    onClick={() => setPkgModal({ gameId: game.id, pkg })}>✏️</button>
-                  <button className="btn btn-danger btn-sm" style={{ padding: '4px 8px' }}
-                    onClick={() => deletePackage(pkg.id)}>🗑️</button>
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       ))}
-
-      {/* Memberships Section (at the bottom of Games) */}
-      <div style={{ marginTop: 32 }}>
-        <AdminMemberships />
-      </div>
 
       {/* Game Modal */}
       {gameModal && <GameFormModal
@@ -206,12 +238,67 @@ function GameFormModal({ game, onSave, onClose }) {
 function PackageFormModal({ pkg, onSave, onClose }) {
   const [form, setForm] = useState({
     name: pkg?.name || '',
-    price: pkg?.price || '',
-    original_price: pkg?.original_price || '',
+    price: pkg?.price ?? '',
+    original_price: pkg?.original_price ?? '',
     badge: pkg?.badge || '',
-    sku_code: pkg?.sku_code || '',
+    supplier_sku: pkg?.supplier_sku || pkg?.sku_code || '',
+    matrix_variant_id: pkg?.matrix_variant_id || '',
+    matrix_player_fields: Array.isArray(pkg?.matrix_player_fields) ? pkg.matrix_player_fields.join(', ') : '',
   })
+  const [showPicker, setShowPicker] = useState(false)
+  const [pickerLoading, setPickerLoading] = useState(false)
+  const [pickerError, setPickerError] = useState('')
+  const [pickerVariants, setPickerVariants] = useState([])
+  const [pickerSearch, setPickerSearch] = useState('')
+
   function set(key, val) { setForm(f => ({ ...f, [key]: val })) }
+
+  async function toggleVariantPicker() {
+    const next = !showPicker
+    setShowPicker(next)
+    if (!next || pickerVariants.length > 0) return
+    setPickerLoading(true)
+    setPickerError('')
+    try {
+      const token = localStorage.getItem('tk_admin_token')
+      const res = await fetch('/api/admin/supplier-products', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      })
+      const data = await res.json()
+      if (res.ok && data.success) {
+        setPickerVariants(normalizeMatrixVariants(data.products || []))
+      } else {
+        setPickerError(data.error || `Failed to load catalog (HTTP ${res.status})`)
+      }
+    } catch {
+      setPickerError('Network error loading Matrix catalog')
+    } finally {
+      setPickerLoading(false)
+    }
+  }
+
+  function selectMatrixVariant(variant) {
+    setForm(f => ({
+      ...f,
+      matrix_variant_id: variant.variant_id,
+      matrix_player_fields: variant.player_fields.length > 0 ? variant.player_fields.join(', ') : f.matrix_player_fields,
+    }))
+    setShowPicker(false)
+  }
+
+  function handleSave() {
+    const parsedFields = String(form.matrix_player_fields || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean)
+    onSave({
+      ...form,
+      price: form.price === '' ? '' : Number(form.price),
+      original_price: form.original_price === '' ? null : Number(form.original_price),
+      matrix_variant_id: String(form.matrix_variant_id || '').trim(),
+      matrix_player_fields: parsedFields,
+    })
+  }
 
   return (
     <div className="modal-overlay active" onClick={e => e.target === e.currentTarget && onClose()}>
@@ -225,22 +312,78 @@ function PackageFormModal({ pkg, onSave, onClose }) {
           <input className="form-input" value={form.name} onChange={e => set('name', e.target.value)} placeholder="e.g. 115 Diamonds" />
         </div>
         <div className="form-group">
-          <label className="form-label">Price (NPR)</label>
-          <input className="form-input" type="number" value={form.price} onChange={e => set('price', e.target.value)} placeholder="110" />
+          <label className="form-label">Original Price (NPR)</label>
+          <input className="form-input" type="number" min="0" step="any" value={form.original_price} onChange={e => set('original_price', e.target.value)} placeholder="180" />
         </div>
         <div className="form-group">
-          <label className="form-label">Original Price (for discount)</label>
-          <input className="form-input" type="number" value={form.original_price} onChange={e => set('original_price', e.target.value)} placeholder="130" />
+          <label className="form-label">Selling Price (NPR) *</label>
+          <input className="form-input" type="number" min="0" step="any" value={form.price} onChange={e => set('price', e.target.value)} placeholder="150" />
         </div>
         <div className="form-group">
           <label className="form-label">Badge (HOT, POPULAR, BEST VALUE)</label>
           <input className="form-input" value={form.badge} onChange={e => set('badge', e.target.value)} placeholder="POPULAR" />
         </div>
         <div className="form-group">
-          <label className="form-label">Supplier SKU Code</label>
-          <input className="form-input" value={form.sku_code} onChange={e => set('sku_code', e.target.value)} placeholder="FF-115" />
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+            <label className="form-label" style={{ marginBottom: 0 }}>Matrix Variant ID (from GET /products)</label>
+            <button type="button" className="btn btn-outline btn-sm" style={{ padding: '4px 10px', minHeight: 'auto', fontSize: '0.75rem' }} onClick={toggleVariantPicker}>
+              {showPicker ? '▲ Close' : '🔍 Browse Variants'}
+            </button>
+          </div>
+          <input className="form-input" value={form.matrix_variant_id} onChange={e => set('matrix_variant_id', e.target.value)} placeholder="e.g. var_12345" />
+          {showPicker && (
+            <div style={{ marginTop: 8, padding: 10, borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-color)', background: 'rgba(255,255,255,0.03)' }}>
+              <input
+                className="form-input"
+                style={{ marginBottom: 8, padding: '6px 10px', fontSize: '0.8rem' }}
+                placeholder="Filter by product or variant..."
+                value={pickerSearch}
+                onChange={e => setPickerSearch(e.target.value)}
+              />
+              {pickerLoading ? (
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>⏳ Loading Matrix variants...</div>
+              ) : pickerError ? (
+                <div style={{ fontSize: '0.8rem', color: '#fca5a5' }}>⚠️ {pickerError}</div>
+              ) : (
+                <div style={{ maxHeight: 170, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {pickerVariants
+                    .filter(v => {
+                      const q = pickerSearch.trim().toLowerCase()
+                      if (!q) return true
+                      return v.product_name.toLowerCase().includes(q) || v.variant_name.toLowerCase().includes(q) || v.variant_id.toLowerCase().includes(q)
+                    })
+                    .slice(0, 40)
+                    .map(v => (
+                      <button
+                        key={v.variant_id}
+                        type="button"
+                        onClick={() => selectMatrixVariant(v)}
+                        style={{
+                          textAlign: 'left', padding: '7px 10px', borderRadius: 6,
+                          border: '1px solid var(--border-color)', background: 'rgba(0,0,0,0.2)',
+                          color: 'var(--text-white)', cursor: 'pointer', fontSize: '0.78rem'
+                        }}
+                      >
+                        <div style={{ fontWeight: 700 }}>{v.product_name} — {v.variant_name}</div>
+                        <div style={{ color: 'var(--primary-cyan)', fontFamily: 'monospace', fontSize: '0.72rem' }}>
+                          {v.variant_id}{v.price !== null ? ` • ${v.currency} ${v.price}` : ''}
+                        </div>
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
-        <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} onClick={() => onSave(form)}>
+        <div className="form-group">
+          <label className="form-label">Matrix Player Fields (comma-separated, optional)</label>
+          <input className="form-input" value={form.matrix_player_fields} onChange={e => set('matrix_player_fields', e.target.value)} placeholder="e.g. player_id, zone_id" />
+        </div>
+        <div className="form-group">
+          <label className="form-label">Supplier SKU Code (Legacy / Fallback)</label>
+          <input className="form-input" value={form.supplier_sku} onChange={e => set('supplier_sku', e.target.value)} placeholder="FF-115" />
+        </div>
+        <button className="btn btn-primary" style={{ width: '100%', marginTop: 10 }} onClick={handleSave}>
           💎 Save Package
         </button>
       </div>

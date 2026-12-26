@@ -27,10 +27,16 @@ router.get('/:id', async (req, res) => {
             return res.status(404).json({ success: false, error: 'Media not found.' });
         }
 
+        const payloadBuffer = Buffer.isBuffer(media.data)
+            ? media.data
+            : (media.data.buffer && Buffer.isBuffer(media.data.buffer)
+                ? media.data.buffer
+                : Buffer.from(media.data.buffer || media.data));
+
         if (media.kind === 'payment_qr' || media.kind === 'site_asset') {
             res.setHeader('Content-Type', media.mime_type || 'image/png');
             res.setHeader('Cache-Control', 'public, max-age=3600');
-            return res.send(Buffer.from(media.data.buffer || media.data));
+            return res.send(payloadBuffer);
         }
 
         // Order proof screenshots: ONLY Admin or the Customer who owns the order
@@ -57,7 +63,7 @@ router.get('/:id', async (req, res) => {
 
         res.setHeader('Content-Type', media.mime_type || 'image/png');
         res.setHeader('Cache-Control', 'private, no-store');
-        return res.send(Buffer.from(media.data.buffer || media.data));
+        return res.send(payloadBuffer);
     } catch (err) {
         console.error('Media fetch error:', err);
         return res.status(500).json({ success: false, error: 'Failed to load media.' });

@@ -51,13 +51,14 @@ export default function AuthModal({ mode: initialMode, onClose }) {
 
   return (
     <div className="modal-overlay active" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal-box" style={{ maxWidth: 420 }}>
-        <button className="modal-close" onClick={onClose}>&times;</button>
+      <div className="modal-box" role="dialog" aria-modal="true" style={{ maxWidth: 420 }}>
+        <button type="button" className="modal-close" aria-label="Close modal" onClick={onClose}>&times;</button>
 
         {/* Tabs */}
-        <div style={{ display: 'flex', gap: 8, marginTop: 24, marginBottom: 22 }}>
+        <div className="auth-tabs-row">
           {['login', 'register'].map(m => (
             <button
+              type="button"
               key={m}
               className={`btn btn-sm ${mode === m ? 'btn-primary' : 'btn-outline'}`}
               style={{ flex: 1 }}

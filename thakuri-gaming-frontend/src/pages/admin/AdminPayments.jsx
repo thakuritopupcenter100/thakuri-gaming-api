@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useToast } from '../../context/ToastContext.jsx'
 import { createOrderSocket } from '../../utils/wsClient.js'
+import { getAuthorizedMediaUrl } from '../../utils/mediaUrl.js'
 
 const VERIFY_FILTERS = [
   { id: 'unverified', label: '⏳ Pending Verification' },
@@ -178,7 +179,7 @@ export default function AdminPayments() {
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
           <input
             className="form-input"
-            style={{ maxWidth: 280 }}
+            style={{ flex: '1 1 220px', maxWidth: '100%', minWidth: 0 }}
             placeholder="🔍 Search Order ID, Txn ID, Player..."
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
@@ -196,7 +197,7 @@ export default function AdminPayments() {
           </div>
           <select
             className="form-input"
-            style={{ width: 'auto', minWidth: 150 }}
+            style={{ flex: '1 1 150px', maxWidth: '100%', minWidth: 0 }}
             value={methodFilter}
             onChange={e => setMethodFilter(e.target.value)}
           >
@@ -315,23 +316,23 @@ export default function AdminPayments() {
               marginBottom: 14,
               fontSize: '0.88rem'
             }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
                 <span style={{ color: 'var(--text-muted)' }}>Method:</span>
                 <strong>{formatMethodLabel(inspectOrder.payment_method)}</strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
                 <span style={{ color: 'var(--text-muted)' }}>Transaction ID:</span>
-                <strong style={{ color: 'var(--primary-cyan)', fontFamily: 'monospace' }}>
+                <strong style={{ color: 'var(--primary-cyan)', fontFamily: 'monospace', wordBreak: 'break-all' }}>
                   {inspectOrder.transaction_code || 'Not provided'}
                 </strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
                 <span style={{ color: 'var(--text-muted)' }}>Expected Amount:</span>
                 <strong style={{ color: 'var(--accent-gold)' }}>Rs. {inspectOrder.price}</strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                 <span style={{ color: 'var(--text-muted)' }}>Player ID:</span>
-                <strong style={{ fontFamily: 'monospace' }}>
+                <strong style={{ fontFamily: 'monospace', wordBreak: 'break-all' }}>
                   {inspectOrder.player_id}{inspectOrder.server_id ? ` (${inspectOrder.server_id})` : ''}
                 </strong>
               </div>
@@ -340,7 +341,7 @@ export default function AdminPayments() {
             {inspectOrder.screenshot_path ? (
               <div style={{ textAlign: 'center', marginBottom: 14 }}>
                 <img
-                  src={inspectOrder.screenshot_path}
+                  src={getAuthorizedMediaUrl(inspectOrder.screenshot_path, true)}
                   alt="Payment Proof Screenshot"
                   style={{ maxWidth: '100%', maxHeight: 380, borderRadius: 'var(--radius-sm)', objectFit: 'contain', border: '1px solid var(--border-color)' }}
                 />

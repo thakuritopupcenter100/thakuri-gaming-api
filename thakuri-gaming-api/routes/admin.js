@@ -23,6 +23,7 @@ const { broadcastOrderUpdate, broadcastOrderMessage, saveAndBroadcastOrderMessag
 const { ALLOWED_PAYMENT_METHODS, normalizeTransactionCode } = require('../services/payment_verification_service');
 const { sortGamePackages } = require('../utils/packageSort');
 const { DEFAULT_SITE_DESIGN, mergeAndSanitizeSiteDesign } = require('../utils/siteDesign');
+const { getPackageAvailability } = require('../utils/packageAvailability');
 
 // In-memory rate limiter for Admin PIN login attempts
 const pinLoginAttempts = new Map();
@@ -637,13 +638,27 @@ router.get('/games', async (req, res) => {
     try {
         const games = await Game.find().sort({ sort_order: 1, id: 1 }).lean();
         const packages = await Package.find()
-            .select('-matrix_rate')
             .sort({ sort_order: 1, price: 1 }).lean();
 
-        const gamesWithPackages = games.map(g => ({
-            ...g,
-            packages: sortGamePackages(g, packages.filter(p => p.game_id === g.id))
-        }));
+        const gamesWithPackages = games.map(g => {
+            const enrichedPkgs = sortGamePackages(g, packages.filter(p => p.game_id === g.id)).map(p => {
+                const avail = getPackageAvailability(p, g);
+                const safePkg = { ...p };
+                delete safePkg.matrix_rate;
+                safePkg.is_available = avail.available;
+                safePkg.availability_status = avail.admin_status;
+                safePkg.availability_reason = avail.reason;
+                return safePkg;
+            });
+            const availableCount = enrichedPkgs.filter(p => p.is_available).length;
+            return {
+                ...g,
+                is_available: availableCount > 0,
+                available_package_count: availableCount,
+                availability_status: availableCount > 0 ? 'AVAILABLE' : 'NOT AVAILABLE',
+                packages: enrichedPkgs
+            };
+        });
 
         res.json({ success: true, games: gamesWithPackages });
     } catch (err) {
@@ -1128,7 +1143,42 @@ router.get('/supplier-settings', async (req, res) => {
         res.setHeader('Cache-Control', 'no-store');
         const settings = await supplierService.getSettings();
         const matrix = supplierService.getPublicMatrixStatus();
-        res.json({ success: true, settings: sanitizeSupplierSettings(settings), matrix });
+        let readiness = null;
+        try {
+            if (typeof Package?.find === 'function') {
+                const pkgs = await Package.find({ is_active: 1 })
+                    .select('id matrix_variant_id matrix_product_id supplier_sku matrix_rate')
+                    .lean();
+                const list = Array.isArray(pkgs) ? pkgs : [];
+                const totalPackages = list.length;
+                const mappedPackages = list.filter(p =>
+                    String(p.matrix_variant_id || '').trim() !== '' &&
+                    Number(p.matrix_rate) > 0
+                ).length;
+                const missingRatesCount = list.filter(p =>
+                    p.matrix_rate == null || Number(p.matrix_rate) <= 0
+                ).length;
+                const all66Confirmed = totalPackages >= 66 && mappedPackages === totalPackages && missingRatesCount === 0;
+                const isLiveReady = all66Confirmed && Boolean(matrix.live_orders_allowed) && Boolean(matrix.webhook_configured);
+                const reasons = [];
+                if (totalPackages < 66) reasons.push(`${totalPackages}/66 packages in DB`);
+                if (missingRatesCount > 0) reasons.push(`${missingRatesCount} packages missing Matrix rate`);
+                if (!matrix.live_orders_allowed) reasons.push(matrix.live_orders_status || 'MATRIX_ALLOW_LIVE=false');
+                if (!matrix.webhook_configured) reasons.push('Webhook not configured');
+                readiness = {
+                    total_packages: totalPackages,
+                    mapped_packages: mappedPackages,
+                    missing_rates_count: missingRatesCount,
+                    live_products_available: mappedPackages,
+                    all_66_confirmed: all66Confirmed,
+                    status: isLiveReady ? 'LIVE READY' : 'NOT READY',
+                    reason: reasons.join(' • ') || 'All checks passed'
+                };
+            }
+        } catch {
+            readiness = null;
+        }
+        res.json({ success: true, settings: sanitizeSupplierSettings(settings), matrix, readiness });
     } catch (err) {
         res.status(500).json({ success: false, error: err.message });
     }

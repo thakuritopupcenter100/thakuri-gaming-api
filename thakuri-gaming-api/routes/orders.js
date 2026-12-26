@@ -1,9 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
+const crypto = require('node:crypto');
 const path = require('node:path');
-const fs = require('node:fs');
-const { Order, Game, Package } = require('../database/db');
+const { Order, Game, Package, Media, SiteSettings } = require('../database/db');
 const { optionalAuthMiddleware, authMiddleware } = require('../services/auth_service');
 const {
     normalizePaymentMethod,
@@ -11,6 +11,8 @@ const {
 } = require('../services/payment_verification_service');
 const { broadcastOrderUpdate, saveAndBroadcastOrderMessage } = require('../services/ws_service');
 const { createRateLimiter } = require('../utils/rateLimiter');
+const { stripInternalOrderFields } = require('../utils/orderSanitizer');
+const { getPackageAvailability } = require('../utils/packageAvailability');
 
 const orderSubmitLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
@@ -18,25 +20,12 @@ const orderSubmitLimiter = createRateLimiter({
     message: 'Too many order submissions.'
 });
 
-// Configure Multer for screenshot uploads
-const storage = multer.diskStorage({
-    destination: function (req, file, cb) {
-        const uploadDir = path.join(__dirname, '..', 'uploads');
-        if (!fs.existsSync(uploadDir)) {
-            fs.mkdirSync(uploadDir, { recursive: true });
-        }
-        cb(null, uploadDir);
-    },
-    filename: function (req, file, cb) {
-        const ext = path.extname(file.originalname).toLowerCase() || '.png';
-        const uniqueName = `proof-${Date.now()}-${Math.round(Math.random() * 1E6)}${ext}`;
-        cb(null, uniqueName);
-    }
-});
+// Configure Multer in-memory for permanent MongoDB Media storage (4 MB max for Vercel serverless)
+const storage = multer.memoryStorage();
 
 const upload = multer({
     storage: storage,
-    limits: { fileSize: 8 * 1024 * 1024 }, // 8 MB max
+    limits: { fileSize: 4 * 1024 * 1024 }, // 4 MB max
     fileFilter: (req, file, cb) => {
         const allowedTypes = /jpeg|jpg|png|webp|gif/;
         const extname = allowedTypes.test(path.extname(file.originalname).toLowerCase());
@@ -51,6 +40,16 @@ const upload = multer({
 // Create New Top-up Order
 router.post('/', orderSubmitLimiter, optionalAuthMiddleware, upload.single('screenshot'), async (req, res) => {
     try {
+        // Block new orders when Admin has paused all games
+        const siteSettings = await SiteSettings.findOne({ id: 1 }).lean();
+        if (siteSettings && Number(siteSettings.orders_paused) === 1) {
+            return res.status(503).json({
+                success: false,
+                paused: true,
+                error: 'Service Temporarily Paused. New orders are temporarily unavailable.'
+            });
+        }
+
         const {
             game_id,
             package_id,
@@ -72,40 +71,52 @@ router.post('/', orderSubmitLimiter, optionalAuthMiddleware, upload.single('scre
             });
         }
 
-        // Get Game & Package
+        // Get Game & Package (strictly active only)
         const game = await Game.findOne({
             $or: [
                 { id: Number(game_id) || -1 },
                 { slug: String(game_id) }
-            ]
+            ],
+            is_active: 1
         });
 
         if (!game) {
-            return res.status(404).json({ success: false, error: 'Selected game not found.' });
+            return res.status(404).json({ success: false, error: 'Selected game is not available.' });
         }
 
-        if (game.requires_server_id && (!server_id || server_id.trim() === '')) {
+        const isRoblox = /^(roblox|robux(-code)?)$/i.test(String(game.slug || '').trim()) || /roblox|robux/i.test(String(game.name || ''));
+
+        if (isRoblox && account_password && String(account_password).trim() !== '') {
+            return res.status(400).json({
+                success: false,
+                error: 'Roblox orders do not accept or require a password. Please enter only your Roblox Username.'
+            });
+        }
+
+        if (!isRoblox && game.requires_server_id && (!server_id || server_id.trim() === '')) {
             return res.status(400).json({
                 success: false,
                 error: `${game.server_id_label || 'Server ID / Zone ID'} is required for ${game.name}.`
             });
         }
 
-        const isRoblox = game.slug === 'roblox' || /roblox/i.test(game.name || '');
-        if (isRoblox && (!account_password || !String(account_password).trim())) {
-            return res.status(400).json({
-                success: false,
-                error: 'Roblox Username and Password are required for Roblox top-ups.'
-            });
-        }
-
         const pkg = await Package.findOne({
             id: Number(package_id) || -1,
-            game_id: game.id
+            game_id: game.id,
+            is_active: 1
         });
 
         if (!pkg) {
-            return res.status(404).json({ success: false, error: 'Selected package not found.' });
+            return res.status(404).json({ success: false, error: 'Selected package is not available.' });
+        }
+
+        const pkgAvail = getPackageAvailability(pkg, game);
+        if (!pkgAvail.available) {
+            return res.status(400).json({
+                success: false,
+                unavailable: true,
+                error: pkgAvail.message || 'Currently unavailable for top-up.'
+            });
         }
 
         const userId = req.user ? req.user.id : null;
@@ -144,9 +155,24 @@ router.post('/', orderSubmitLimiter, optionalAuthMiddleware, upload.single('scre
             });
         }
 
-        const screenshotPath = req.file ? `/uploads/${req.file.filename}` : null;
         const orderId = `TK-${Math.floor(100000 + Math.random() * 900000)}`;
         const exactAmount = Number(pkg.price);
+        let screenshotPath = null;
+
+        if (req.file && req.file.buffer) {
+            const mediaId = `proof-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+            await Media.create({
+                id: mediaId,
+                kind: 'order_proof',
+                filename: req.file.originalname || `${mediaId}.png`,
+                mime_type: req.file.mimetype || 'image/png',
+                size: req.file.size || req.file.buffer.length,
+                data: req.file.buffer,
+                order_id: orderId,
+                user_id: userId
+            });
+            screenshotPath = `/api/media/${mediaId}`;
+        }
 
         // Personal QR payments MUST remain PENDING until verified through an authorized method/admin.
         // Never auto-dispatch unverified Personal QR orders to the supplier.
@@ -165,8 +191,8 @@ router.post('/', orderSubmitLimiter, optionalAuthMiddleware, upload.single('scre
             expected_amount: exactAmount,
             paid_amount: null,
             player_id: player_id.trim(),
-            server_id: server_id ? server_id.trim() : null,
-            account_password: account_password && String(account_password).trim() ? String(account_password).trim() : null,
+            server_id: isRoblox ? null : (server_id ? server_id.trim() : null),
+            account_password: isRoblox ? null : (account_password && String(account_password).trim() ? String(account_password).trim() : null),
             payment_method: normalizedMethod,
             transaction_code: trimmedTxn,
             transaction_code_normalized: normalizedTxn,
@@ -181,7 +207,7 @@ router.post('/', orderSubmitLimiter, optionalAuthMiddleware, upload.single('scre
         res.json({
             success: true,
             message: 'Order placed! Payment is PENDING verification.',
-            order: createdOrder,
+            order: stripInternalOrderFields(createdOrder),
             auto_dispatched: false
         });
     } catch (err) {
@@ -239,7 +265,7 @@ router.get('/track/:id', optionalAuthMiddleware, async (req, res) => {
         }
 
         const order = await Order.findOne(query)
-            .select('id game_name package_name amount_currency price player_id server_id payment_method payment_verified status created_at updated_at admin_notes messages supplier_status')
+            .select('id game_name package_name amount_currency price player_id server_id payment_method payment_verified status created_at updated_at admin_notes messages supplier_status supplier_failure_reason')
             .lean();
 
         if (!order) {
@@ -265,7 +291,7 @@ router.get('/track', authMiddleware, async (req, res) => {
         }
         const pendingOrders = await Order.find(query)
             .sort({ created_at: -1 })
-            .select('id game_name package_name amount_currency price player_id server_id payment_method status created_at updated_at admin_notes messages supplier_status')
+            .select('id game_name package_name amount_currency price player_id server_id payment_method status created_at updated_at admin_notes messages supplier_status supplier_failure_reason')
             .lean();
         if (!pendingOrders || pendingOrders.length === 0) {
             return res.status(404).json({ success: false, error: 'No pending orders found.' });
@@ -284,7 +310,7 @@ router.get('/my-orders', authMiddleware, async (req, res) => {
 
         res.json({
             success: true,
-            orders
+            orders: orders.map(stripInternalOrderFields)
         });
     } catch (err) {
         console.error('Fetch user orders error:', err);
@@ -311,7 +337,7 @@ router.post('/:id/messages', authMiddleware, async (req, res) => {
         res.json({
             success: true,
             message: result.message,
-            order: result.order
+            order: req.user.role === 'admin' ? result.order : stripInternalOrderFields(result.order)
         });
     } catch (err) {
         console.error('Order message error:', err);

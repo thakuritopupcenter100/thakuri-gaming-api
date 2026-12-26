@@ -100,7 +100,7 @@ export default function AdminMemberships() {
 
   return (
     <div>
-      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 24 }}>
         <div>
           <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.8rem', fontWeight: 800 }}>🎫 Memberships</h1>
           <p style={{ color: 'var(--text-muted)', marginTop: 4 }}>Manage Free Fire Level Up Pass &amp; Membership packages</p>

@@ -27,8 +27,10 @@ const COLLECTIONS = [
     { name: 'passwordaccessaudits', modelKey: 'PasswordAccessAudit' }
 ];
 
+const ALLOWED_TARGET_DB = 'thakuri_gaming_preview_test';
+
 function parseArgs(argv) {
-    const args = { from: null, confirm: false, overwriteUploads: false };
+    const args = { from: null, confirm: false, overwriteUploads: false, targetDb: '' };
     for (let i = 0; i < argv.length; i++) {
         if (argv[i] === '--from' && argv[i + 1]) {
             args.from = argv[++i];
@@ -36,9 +38,44 @@ function parseArgs(argv) {
             args.confirm = true;
         } else if (argv[i] === '--overwrite-uploads') {
             args.overwriteUploads = true;
+        } else if (argv[i].startsWith('--target-db=')) {
+            args.targetDb = argv[i].slice('--target-db='.length).trim();
         }
     }
     return args;
+}
+
+function extractDbNameFromUri(uri) {
+    const raw = String(uri || '').trim();
+    if (!raw || !/^mongodb(\+srv)?:\/\//i.test(raw)) return '';
+    const withoutQuery = raw.split('?')[0].split('#')[0];
+    const afterScheme = withoutQuery.replace(/^mongodb(\+srv)?:\/\//i, '');
+    const slashIdx = afterScheme.indexOf('/');
+    if (slashIdx === -1) return '';
+    return decodeURIComponent(afterScheme.slice(slashIdx + 1).trim());
+}
+
+function assertSafeTarget({ targetDb, uri }) {
+    if (targetDb !== ALLOWED_TARGET_DB) {
+        throw new Error(
+            `SAFETY ABORT: --target-db=${ALLOWED_TARGET_DB} is strictly required (got '${targetDb || '(missing)'}').`
+        );
+    }
+    const uriDb = extractDbNameFromUri(uri);
+    if (uriDb !== ALLOWED_TARGET_DB) {
+        throw new Error(
+            `SAFETY ABORT: MONGODB_URI database must strictly equal '${ALLOWED_TARGET_DB}' (got '${uriDb || '(missing/invalid)'}').`
+        );
+    }
+}
+
+function assertConnectedDbName(connection) {
+    const actual = String(connection?.name || '').trim();
+    if (actual !== ALLOWED_TARGET_DB) {
+        throw new Error(
+            `SAFETY ABORT: Connected MongoDB database '${actual || '(unknown)'}' does not match required '${ALLOWED_TARGET_DB}'. Refusing to continue.`
+        );
+    }
 }
 
 function deserializeDocs(collectionName, docs) {
@@ -57,10 +94,10 @@ function deserializeDocs(collectionName, docs) {
 }
 
 async function runRestore(options = {}) {
-    const parsed = options.from !== undefined ? options : parseArgs(process.argv.slice(2));
-    const { from, confirm = false, overwriteUploads = false } = parsed;
+    const parsed = options.from !== undefined ? options : parseArgs(options.argv || process.argv.slice(2));
+    const { from, confirm = false, overwriteUploads = false, targetDb = '' } = parsed;
     if (!from) {
-        throw new Error('Usage: node scripts/restore.js --from <backup-dir> [--confirm] [--overwrite-uploads]');
+        throw new Error(`Usage: node scripts/restore.js --from <backup-dir> --target-db=${ALLOWED_TARGET_DB} [--confirm] [--overwrite-uploads]`);
     }
 
     const apiRoot = options.apiRoot || path.join(__dirname, '..');
@@ -95,9 +132,16 @@ async function runRestore(options = {}) {
     if (!skipConnect) {
         const uri = options.uri || process.env.MONGODB_URI;
         if (!uri) {
-            throw new Error('MONGODB_URI is not configured in .env');
+            throw new Error('SAFETY ABORT: MONGODB_URI is not configured.');
         }
+        assertSafeTarget({ targetDb, uri });
         await mongoose.connect(uri);
+        try {
+            assertConnectedDbName(mongoose.connection);
+        } catch (err) {
+            try { await mongoose.disconnect(); } catch {}
+            throw err;
+        }
     }
 
     const restored = {};
@@ -157,4 +201,13 @@ if (require.main === module) {
         });
 }
 
-module.exports = { COLLECTIONS, deserializeDocs, runRestore };
+module.exports = {
+    ALLOWED_TARGET_DB,
+    COLLECTIONS,
+    parseArgs,
+    extractDbNameFromUri,
+    assertSafeTarget,
+    assertConnectedDbName,
+    deserializeDocs,
+    runRestore
+};

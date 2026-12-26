@@ -32,7 +32,7 @@ export default function AdminUsers() {
     } catch { showToast('Network error', 'error') }
   }
 
-  async function addWalletBalance(userId, amount) {
+  async function addWalletBalance(userId) {
     const val = prompt(`Add wallet balance for user (current operation)?`, '100')
     if (!val) return
     try {

@@ -467,9 +467,23 @@ class SupplierService {
                 };
             }
 
-            const rawList = Array.isArray(res.data)
+            const firstPageProducts = Array.isArray(res.data)
                 ? res.data
                 : (Array.isArray(res.data?.products) ? res.data.products : (Array.isArray(res.data?.data) ? res.data.data : []));
+
+            const rawList = [...firstPageProducts];
+            const lastPage = Number(res.data?.last_page || 1);
+            if (lastPage > 1 && lastPage <= 20) {
+                for (let page = 2; page <= lastPage; page++) {
+                    const pageRes = await this._readOnlyGet(`/products?page=${page}`);
+                    if (pageRes.configured && pageRes.res?.ok) {
+                        const pageItems = Array.isArray(pageRes.res.data?.data)
+                            ? pageRes.res.data.data
+                            : (Array.isArray(pageRes.res.data?.products) ? pageRes.res.data.products : []);
+                        rawList.push(...pageItems);
+                    }
+                }
+            }
 
             return {
                 success: true,

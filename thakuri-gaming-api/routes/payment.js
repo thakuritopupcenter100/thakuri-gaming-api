@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const QRCode = require('qrcode');
-const { PaymentAccount, Order, Game, Package } = require('../database/db');
+const { PaymentAccount, Order, Game, Package, SiteSettings } = require('../database/db');
 const { optionalAuthMiddleware } = require('../services/auth_service');
 const supplierService = require('../services/supplier_service');
 const {
@@ -13,6 +13,8 @@ const {
     verifyPaymentWithAuthorizedProvider
 } = require('../services/payment_verification_service');
 const { broadcastOrderUpdate } = require('../services/ws_service');
+const { stripInternalOrderFields } = require('../utils/orderSanitizer');
+const { getPackageAvailability } = require('../utils/packageAvailability');
 
 // Get active payment methods and accounts for checkout (only the 3 Personal QR methods)
 router.get('/accounts', async (req, res) => {
@@ -139,6 +141,16 @@ router.post('/verify', async (req, res) => {
 // Initiate Official Khalti ePayment v2 Dynamic QR / Payment Session
 router.post('/khalti/initiate', optionalAuthMiddleware, async (req, res) => {
     try {
+        // Block new orders when Admin has paused all games
+        const siteSettings = await SiteSettings.findOne({ id: 1 }).lean();
+        if (siteSettings && Number(siteSettings.orders_paused) === 1) {
+            return res.status(503).json({
+                success: false,
+                paused: true,
+                error: 'Service Temporarily Paused. New orders are temporarily unavailable.'
+            });
+        }
+
         if (!process.env.KHALTI_SECRET_KEY) {
             return res.status(400).json({
                 success: false,
@@ -169,32 +181,45 @@ router.post('/khalti/initiate', optionalAuthMiddleware, async (req, res) => {
             $or: [
                 { id: Number(game_id) || -1 },
                 { slug: String(game_id) }
-            ]
+            ],
+            is_active: 1
         });
         if (!game) {
-            return res.status(404).json({ success: false, error: 'Selected game not found.' });
+            return res.status(404).json({ success: false, error: 'Selected game is not available.' });
         }
-        if (game.requires_server_id && (!server_id || !String(server_id).trim())) {
+
+        const isRoblox = /^(roblox|robux(-code)?)$/i.test(String(game.slug || '').trim()) || /roblox|robux/i.test(String(game.name || ''));
+
+        if (isRoblox && account_password && String(account_password).trim() !== '') {
+            return res.status(400).json({
+                success: false,
+                error: 'Roblox orders do not accept or require a password. Please enter only your Roblox Username.'
+            });
+        }
+
+        if (!isRoblox && game.requires_server_id && (!server_id || !String(server_id).trim())) {
             return res.status(400).json({
                 success: false,
                 error: `${game.server_id_label || 'Server ID / Zone ID'} is required for ${game.name}.`
             });
         }
 
-        const isRoblox = game.slug === 'roblox' || /roblox/i.test(game.name || '');
-        if (isRoblox && (!account_password || !String(account_password).trim())) {
-            return res.status(400).json({
-                success: false,
-                error: 'Roblox Username and Password are required for Roblox top-ups.'
-            });
-        }
-
         const pkg = await Package.findOne({
             id: Number(package_id) || -1,
-            game_id: game.id
+            game_id: game.id,
+            is_active: 1
         });
         if (!pkg) {
-            return res.status(404).json({ success: false, error: 'Selected package not found.' });
+            return res.status(404).json({ success: false, error: 'Selected package is not available.' });
+        }
+
+        const pkgAvail = getPackageAvailability(pkg, game);
+        if (!pkgAvail.available) {
+            return res.status(400).json({
+                success: false,
+                unavailable: true,
+                error: pkgAvail.message || 'Currently unavailable for top-up.'
+            });
         }
 
         const exactAmount = Number(pkg.price);
@@ -216,8 +241,8 @@ router.post('/khalti/initiate', optionalAuthMiddleware, async (req, res) => {
             expected_amount: exactAmount,
             paid_amount: null,
             player_id: String(player_id).trim(),
-            server_id: server_id ? String(server_id).trim() : null,
-            account_password: account_password && String(account_password).trim() ? String(account_password).trim() : null,
+            server_id: isRoblox ? null : (server_id ? String(server_id).trim() : null),
+            account_password: isRoblox ? null : (account_password && String(account_password).trim() ? String(account_password).trim() : null),
             payment_method: 'khalti',
             payment_verified: 'unverified',
             status: 'pending'
@@ -257,7 +282,7 @@ router.post('/khalti/initiate', optionalAuthMiddleware, async (req, res) => {
         return res.json({
             success: true,
             dynamic_qr_supported: true,
-            order: updatedOrder,
+            order: stripInternalOrderFields(updatedOrder),
             pidx: khaltiSession.pidx,
             payment_url: khaltiSession.payment_url,
             qr_data_url: qrDataUrl,
@@ -289,7 +314,7 @@ router.post('/khalti/verify', async (req, res) => {
                 success: true,
                 verified: true,
                 already_verified: true,
-                order: order.toObject(),
+                order: stripInternalOrderFields(order),
                 message: `Order #${order.id} is already verified.`
             });
         }
@@ -347,10 +372,9 @@ router.post('/khalti/verify', async (req, res) => {
         order.updated_at = new Date();
         await order.save();
 
-        if (!order.supplier_order_id) {
+        if (!order.supplier_order_id && order.status !== 'on_hold') {
             try {
-                const supplierSettings = await supplierService.getSettings();
-                if (supplierSettings && supplierSettings.auto_dispatch === 1) {
+                if (await supplierService.isAutoDispatchEnabled()) {
                     await supplierService.dispatchOrder(order);
                 }
             } catch (dispatchErr) {
@@ -365,7 +389,7 @@ router.post('/khalti/verify', async (req, res) => {
             success: true,
             verified: true,
             auto_verification_supported: true,
-            order: finalOrder,
+            order: stripInternalOrderFields(finalOrder),
             message: 'Khalti payment verified automatically!'
         });
     } catch (err) {

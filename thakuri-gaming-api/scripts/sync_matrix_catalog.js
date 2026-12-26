@@ -181,43 +181,80 @@ function parseAmount(name) {
   return m ? Number(m[1]) : 0;
 }
 
-async function main() {
-  const catalog = JSON.parse(fs.readFileSync(CATALOG_PATH, 'utf8'));
+const ALLOWED_TARGET_DB = 'thakuri_gaming_preview_test';
+
+function parseCliArgs(argv = process.argv.slice(2)) {
+  const dryRun = argv.includes('--dry-run');
+  const offline = argv.includes('--offline');
+  const targetArg = argv.find(a => a.startsWith('--target-db='));
+  const targetDb = targetArg ? targetArg.slice('--target-db='.length).trim() : '';
+  return { dryRun, offline, targetDb };
+}
+
+function extractDbNameFromUri(uri) {
+  const raw = String(uri || '').trim();
+  if (!raw) return '';
+  if (!/^mongodb(\+srv)?:\/\//i.test(raw)) return '';
+  const withoutQuery = raw.split('?')[0].split('#')[0];
+  const afterScheme = withoutQuery.replace(/^mongodb(\+srv)?:\/\//i, '');
+  const slashIdx = afterScheme.indexOf('/');
+  if (slashIdx === -1) return '';
+  const dbName = afterScheme.slice(slashIdx + 1).trim();
+  return decodeURIComponent(dbName);
+}
+
+function assertSafeTarget({ targetDb, uri, skipUriCheck = false }) {
+  if (targetDb !== ALLOWED_TARGET_DB) {
+    throw new Error(
+      `SAFETY ABORT: --target-db=${ALLOWED_TARGET_DB} is strictly required (got '${targetDb || '(missing)'}').`
+    );
+  }
+  if (!skipUriCheck) {
+    const uriDb = extractDbNameFromUri(uri);
+    if (uriDb !== ALLOWED_TARGET_DB) {
+      throw new Error(
+        `SAFETY ABORT: MONGODB_URI database must strictly equal '${ALLOWED_TARGET_DB}' (got '${uriDb || '(missing/invalid)'}').`
+      );
+    }
+  }
+}
+
+function assertConnectedDbName(connection) {
+  const actual = String(connection?.name || '').trim();
+  if (actual !== ALLOWED_TARGET_DB) {
+    throw new Error(
+      `SAFETY ABORT: Connected MongoDB database '${actual || '(unknown)'}' does not match required '${ALLOWED_TARGET_DB}'. Refusing to continue.`
+    );
+  }
+}
+
+function validateAndBuildDocs(catalog) {
   if (!Array.isArray(catalog) || catalog.length === 0) {
     throw new Error('Matrix catalog JSON is empty or invalid.');
   }
 
-  // Dedupe safety check on variant_id across entire catalog
+  // Dedupe safety check on slug and variant_id across entire catalog
+  const seenSlugs = new Set();
   const seenVariantIds = new Set();
   for (const prod of catalog) {
+    const slug = String(prod?.slug || '').trim();
+    if (!slug) throw new Error('Missing product slug in catalog.');
+    if (seenSlugs.has(slug)) throw new Error(`Duplicate product slug detected: ${slug}`);
+    seenSlugs.add(slug);
+
     for (const v of prod.variants || []) {
       const vid = String(v.variant_id || '').trim();
-      if (!vid) throw new Error(`Missing variant_id in ${prod.slug}: ${v.name}`);
+      if (!vid) throw new Error(`Missing variant_id in ${slug}: ${v.name}`);
       if (seenVariantIds.has(vid)) throw new Error(`Duplicate variant_id detected: ${vid}`);
       seenVariantIds.add(vid);
-      if (typeof v.normal_price !== 'number' || !Number.isFinite(v.normal_price)) {
+      if (typeof v.normal_price !== 'number' || !Number.isFinite(v.normal_price) || v.normal_price <= 0) {
         throw new Error(`Invalid normal_price for variant #${vid} (${v.name})`);
       }
     }
   }
 
-  await mongoose.connect(process.env.MONGODB_URI, { serverSelectionTimeoutMS: 10000 });
-
-  const beforeCounts = {
-    games: await Game.countDocuments(),
-    packages: await Package.countDocuments(),
-    users: await User.countDocuments(),
-    orders: await Order.countDocuments(),
-    paymentAccounts: await PaymentAccount.countDocuments()
-  };
-
-  // Replace ONLY Games and Packages
-  await Package.deleteMany({});
-  await Game.deleteMany({});
-
   let nextGameId = 1;
   let nextPkgId = 1;
-
   const gameDocs = [];
   const pkgDocs = [];
 
@@ -273,41 +310,123 @@ async function main() {
     }
   }
 
-  await Game.insertMany(gameDocs);
-  await Package.insertMany(pkgDocs);
-
-  await Counter.findByIdAndUpdate('game_id', { $set: { seq: gameDocs.length } }, { upsert: true });
-  await Counter.findByIdAndUpdate('package_id', { $set: { seq: pkgDocs.length } }, { upsert: true });
-
-  // Safety check: ensure auto_dispatch remains OFF (0)
-  await SupplierSettings.updateOne(
-    { id: 1 },
-    { $set: { provider_name: 'Matrix Gaming Store', auto_dispatch: 0 } },
-    { upsert: true }
-  );
-
-  const afterCounts = {
-    games: await Game.countDocuments(),
-    packages: await Package.countDocuments(),
-    users: await User.countDocuments(),
-    orders: await Order.countDocuments(),
-    paymentAccounts: await PaymentAccount.countDocuments()
-  };
-  const sup = await SupplierSettings.findOne({ id: 1 }).lean();
-
-  console.log(JSON.stringify({
-    success: true,
-    before: beforeCounts,
-    after: afterCounts,
-    auto_dispatch: sup?.auto_dispatch ?? null,
-    matrix_allow_live: process.env.MATRIX_ALLOW_LIVE || 'false',
-    matrix_auto_dispatch_env: process.env.MATRIX_AUTO_DISPATCH || 'false'
-  }, null, 2));
-
-  await mongoose.disconnect();
+  return { gameDocs, pkgDocs };
 }
 
-main().catch(err => {
-  console.error('SYNC FAILED:', err.message);
-  process.exit(1);
-});
+async function main(argv = process.argv.slice(2)) {
+  const { dryRun, offline, targetDb } = parseCliArgs(argv);
+  const uri = process.env.MONGODB_URI || '';
+
+  // Strict fail-closed target DB guard BEFORE reading/connecting
+  assertSafeTarget({ targetDb, uri, skipUriCheck: dryRun && offline });
+
+  const catalog = JSON.parse(fs.readFileSync(CATALOG_PATH, 'utf8'));
+  const { gameDocs, pkgDocs } = validateAndBuildDocs(catalog);
+
+  if (dryRun && offline) {
+    console.log(JSON.stringify({
+      success: true,
+      dry_run: true,
+      offline: true,
+      target_db: ALLOWED_TARGET_DB,
+      planned: { games: gameDocs.length, packages: pkgDocs.length },
+      games: gameDocs.map(g => ({
+        id: g.id,
+        slug: g.slug,
+        name: g.name,
+        packages: pkgDocs.filter(p => p.game_id === g.id).length
+      })),
+      writes_performed: false
+    }, null, 2));
+    return;
+  }
+
+  await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
+  try {
+    // Second independent guard: verify actual connected database name
+    assertConnectedDbName(mongoose.connection);
+
+    const beforeCounts = {
+      games: await Game.countDocuments(),
+      packages: await Package.countDocuments(),
+      users: await User.countDocuments(),
+      orders: await Order.countDocuments(),
+      paymentAccounts: await PaymentAccount.countDocuments()
+    };
+
+    if (dryRun) {
+      console.log(JSON.stringify({
+        success: true,
+        dry_run: true,
+        target_db: mongoose.connection.name,
+        before: beforeCounts,
+        planned: {
+          games: gameDocs.length,
+          packages: pkgDocs.length
+        },
+        untouched_collections: ['users', 'orders', 'paymentAccounts', 'siteSettings'],
+        auto_dispatch_target: 0,
+        writes_performed: false
+      }, null, 2));
+      return;
+    }
+
+    // Re-verify immediately before any write operation
+    assertConnectedDbName(mongoose.connection);
+
+    // Replace ONLY Games and Packages
+    await Package.deleteMany({});
+    await Game.deleteMany({});
+    await Game.insertMany(gameDocs);
+    await Package.insertMany(pkgDocs);
+
+    await Counter.findByIdAndUpdate('game_id', { $set: { seq: gameDocs.length } }, { upsert: true });
+    await Counter.findByIdAndUpdate('package_id', { $set: { seq: pkgDocs.length } }, { upsert: true });
+
+    // Safety check: ensure auto_dispatch remains OFF (0)
+    await SupplierSettings.updateOne(
+      { id: 1 },
+      { $set: { provider_name: 'Matrix Gaming Store', auto_dispatch: 0 } },
+      { upsert: true }
+    );
+
+    const afterCounts = {
+      games: await Game.countDocuments(),
+      packages: await Package.countDocuments(),
+      users: await User.countDocuments(),
+      orders: await Order.countDocuments(),
+      paymentAccounts: await PaymentAccount.countDocuments()
+    };
+    const sup = await SupplierSettings.findOne({ id: 1 }).lean();
+
+    console.log(JSON.stringify({
+      success: true,
+      dry_run: false,
+      target_db: mongoose.connection.name,
+      before: beforeCounts,
+      after: afterCounts,
+      auto_dispatch: sup?.auto_dispatch ?? null,
+      matrix_allow_live: process.env.MATRIX_ALLOW_LIVE || 'false',
+      matrix_auto_dispatch_env: process.env.MATRIX_AUTO_DISPATCH || 'false'
+    }, null, 2));
+  } finally {
+    await mongoose.disconnect();
+  }
+}
+
+module.exports = {
+  ALLOWED_TARGET_DB,
+  parseCliArgs,
+  extractDbNameFromUri,
+  assertSafeTarget,
+  assertConnectedDbName,
+  validateAndBuildDocs,
+  main
+};
+
+if (require.main === module) {
+  main().catch(err => {
+    console.error('SYNC FAILED:', err.message);
+    process.exit(1);
+  });
+}

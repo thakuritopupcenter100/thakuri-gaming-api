@@ -1,11 +1,25 @@
 ﻿import { useState } from 'react'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
+import {
+  mergeSiteDesign,
+  getLogoBorderRadius,
+  getPrimaryButtonStyle,
+  hexToRgba,
+} from '../utils/siteDesign.js'
 
-export default function Navbar({ onOpenAuth, onOpenProfile, onOpenOrders, onOpenTrack }) {
+export default function Navbar({ onOpenAuth, onOpenProfile, onOpenOrders, onOpenTrack, siteDesign, siteInfo }) {
   const { currentUser, logout } = useAuth()
   const { showToast } = useToast()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [logoError, setLogoError] = useState(false)
+
+  const d = mergeSiteDesign(siteDesign)
+  const logoRadius = getLogoBorderRadius(d.logo_radius)
+  const primaryBtnStyle = getPrimaryButtonStyle(d)
+  const whatsappNumber = siteInfo?.whatsapp || '9717877741'
+  const facebookHandle = siteInfo?.facebook || 'THAKURITOPUPCENTER100'
+  const logoSrc = d.logo_url || '/assets/logo.svg'
 
   function handleLogout() {
     logout()
@@ -20,36 +34,57 @@ export default function Navbar({ onOpenAuth, onOpenProfile, onOpenOrders, onOpen
   return (
     <>
       {/* Announcement Bar */}
-      <div className="announcement-bar">
-        <div className="container announcement-content">
-          <div className="announcement-text">
-            <span className="live-dot"></span>
-            <span>🔥 स्वागत छ! THAKURI TOPUP CENTER100 मा 100% Safe र Instant Game Top-Up सेवा उपलब्ध छ।</span>
-          </div>
-          <div className="contact-fast-links">
-            <a
-              href="https://wa.me/9779717877741"
-              target="_blank"
-              rel="noreferrer"
-              className="top-wa-long-link"
-            >
-              💬 WhatsApp Support (24/7): <strong>9717877741</strong> — Chat Now
-            </a>
-            <a href="https://facebook.com/THAKURITOPUPCENTER100" target="_blank" rel="noreferrer">
-              🔵 FB: <strong>THAKURITOPUPCENTER100</strong>
-            </a>
+      {d.notice_bar_enabled && (
+        <div
+          className="announcement-bar"
+          style={{
+            background: d.notice_bar_bg_color,
+            color: d.notice_bar_text_color,
+            fontSize: `${d.notice_font_size}px`,
+            borderBottomColor: hexToRgba(d.primary_color, 0.25),
+          }}
+        >
+          <div className="container announcement-content">
+            <div className="announcement-text" style={{ overflow: 'hidden', flex: 1 }}>
+              <div className={d.notice_marquee ? 'site-marquee-track' : ''} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="live-dot"></span>
+                <span>{d.notice_bar_text}</span>
+              </div>
+            </div>
+            <div className="contact-fast-links">
+              <a
+                href={`https://wa.me/977${whatsappNumber.replace(/\D/g, '')}`}
+                target="_blank"
+                rel="noreferrer"
+                className="top-wa-long-link"
+              >
+                💬 WhatsApp Support (24/7): <strong>{whatsappNumber}</strong> — Chat Now
+              </a>
+              <a href={`https://facebook.com/${facebookHandle}`} target="_blank" rel="noreferrer">
+                🔵 FB: <strong>{facebookHandle}</strong>
+              </a>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Navbar */}
-      <header className="navbar">
+      <header className="navbar" style={{ background: hexToRgba(d.navbar_bg_color, 0.96) }}>
         <div className="container nav-wrapper">
-          <a href="/" className="brand-logo">
-            <img src="/assets/logo.svg" alt="THAKURI TOPUP CENTER100" onError={e => e.target.style.display='none'} />
-            <span className="brand-text" style={{ fontFamily: 'var(--font-heading)', fontWeight: 800, fontSize: '1.1rem', color: 'var(--primary-cyan)' }}>
-              THAKURI TOPUP
-            </span>
+          <a href="/" className="brand-logo" aria-label="THAKURI TOPUP CENTER100 Home" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {!logoError && (
+              <img
+                src={logoSrc}
+                alt="THAKURI TOPUP CENTER100"
+                style={{ height: `${d.logo_height}px`, maxHeight: `${d.logo_height}px`, borderRadius: logoRadius, objectFit: 'contain' }}
+                onError={() => setLogoError(true)}
+              />
+            )}
+            {(logoError || d.show_logo_text) && (
+              <span className="brand-text" style={{ fontFamily: 'var(--font-heading)', fontWeight: 800, fontSize: '1.1rem', color: d.primary_color }}>
+                {d.logo_text || 'THAKURI TOPUP'}
+              </span>
+            )}
           </a>
 
           <nav className={`nav-menu ${menuOpen ? 'mobile-open' : ''}`}>
@@ -98,7 +133,7 @@ export default function Navbar({ onOpenAuth, onOpenProfile, onOpenOrders, onOpen
             ) : (
               <>
                 <button className="btn btn-outline btn-sm" onClick={() => onOpenAuth('login')}>Login</button>
-                <button className="btn btn-primary btn-sm" onClick={() => onOpenAuth('register')}>Register</button>
+                <button className="btn btn-primary btn-sm" style={primaryBtnStyle} onClick={() => onOpenAuth('register')}>Register</button>
               </>
             )}
             <button

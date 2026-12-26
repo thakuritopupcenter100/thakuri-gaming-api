@@ -157,7 +157,16 @@ export const adminAPI = {
     api.put(`/api/admin/orders/${id}/verify-payment`, data),
 
   dispatchSupplier: (id) =>
-    api.post(`/api/admin/orders/${id}/dispatch-supplier`),
+    api.post(`/api/admin/orders/${encodeURIComponent(id)}/dispatch-supplier`),
+
+  checkSupplierStatus: (id) =>
+    api.post(`/api/admin/orders/${encodeURIComponent(id)}/check-supplier-status`),
+
+  getSupplierBalance: () =>
+    api.get('/api/admin/supplier-balance'),
+
+  getSupplierProducts: () =>
+    api.get('/api/admin/supplier-products'),
 
   deleteOrder: (id) =>
     api.delete(`/api/admin/orders/${encodeURIComponent(id)}`),
@@ -178,6 +187,12 @@ export const adminAPI = {
 
   updatePaymentAccount: (id, data) =>
     api.put(`/api/admin/payment-accounts/${id}`, data),
+
+  getSettings: () =>
+    api.get('/api/admin/settings'),
+
+  updateSettings: (data) =>
+    api.put('/api/admin/settings', data),
 
   getSupplierSettings: () =>
     api.get('/api/admin/supplier-settings'),

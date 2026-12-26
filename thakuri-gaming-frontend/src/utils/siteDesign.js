@@ -228,8 +228,8 @@ export function sanitizeSafeLink(url) {
   if (typeof url !== 'string') return '#games'
   const trimmed = url.trim()
   if (!trimmed) return '#games'
-  if (/^#[a-zA-Z0-9_\-]+$/.test(trimmed)) return trimmed
-  if (/^\/[a-zA-Z0-9._\-\/]*$/.test(trimmed) && !trimmed.startsWith('//')) return trimmed
+  if (/^#[a-zA-Z0-9_-]+$/.test(trimmed)) return trimmed
+  if (/^\/[a-zA-Z0-9._/-]*$/.test(trimmed) && !trimmed.startsWith('//')) return trimmed
   try {
     const parsed = new URL(trimmed)
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return trimmed

@@ -1,7 +1,40 @@
 const express = require('express');
 const router = express.Router();
-const { Game, Package } = require('../database/db');
+const { Game, Package, SiteSettings } = require('../database/db');
 const { sortGamePackages } = require('../utils/packageSort');
+const { getPackageAvailability } = require('../utils/packageAvailability');
+
+const INTERNAL_PACKAGE_FIELDS = [
+    'matrix_rate',
+    'matrix_variant_id',
+    'matrix_product_id',
+    'matrix_player_fields',
+    'supplier_sku'
+];
+
+function formatPublicPackage(pkg, game) {
+    const avail = getPackageAvailability(pkg, game);
+    const safe = { ...pkg };
+    for (const f of INTERNAL_PACKAGE_FIELDS) delete safe[f];
+    safe.is_available = avail.available;
+    safe.availability_status = avail.status;
+    safe.availability_message = avail.message;
+    return safe;
+}
+
+function formatPublicGame(game, rawPackages) {
+    const sorted = sortGamePackages(game, rawPackages).map(p => formatPublicPackage(p, game));
+    const availableCount = sorted.filter(p => p.is_available).length;
+    const isAvailable = availableCount > 0;
+    return {
+        ...game,
+        is_available: isAvailable,
+        available_package_count: availableCount,
+        availability_status: isAvailable ? 'AVAILABLE' : 'NOT AVAILABLE',
+        availability_message: isAvailable ? null : 'Currently unavailable for top-up.',
+        packages: sorted
+    };
+}
 
 // Check Free Fire UID (Nickname & Level) via external API
 router.get('/check-uid', async (req, res) => {
@@ -73,22 +106,25 @@ router.get('/', async (req, res) => {
     try {
         const games = await Game.find({ is_active: 1 }).sort({ sort_order: 1, id: 1 }).lean();
 
-        // Get packages for all games
+        // Get packages for all games (fetch internal fields for availability check, then strip before sending)
         const gameIds = games.map(g => g.id);
         const allPackages = await Package.find({
             game_id: { $in: gameIds },
             is_active: 1
         }).sort({ sort_order: 1, price: 1 }).lean();
 
-        const gamesWithPackages = games.map(game => ({
-            ...game,
-            packages: sortGamePackages(game, allPackages.filter(p => p.game_id === game.id))
-        }));
+        const gamesWithPackages = games.map(game =>
+            formatPublicGame(game, allPackages.filter(p => p.game_id === game.id))
+        );
+
+        const siteSettings = await SiteSettings.findOne({ id: 1 }).lean();
+        const ordersPaused = Boolean(siteSettings && Number(siteSettings.orders_paused) === 1);
 
         res.json({
-    success: true,
-    games: gamesWithPackages
-});
+            success: true,
+            orders_paused: ordersPaused,
+            games: gamesWithPackages
+        });
     } catch (err) {
         console.error('Fetch games error:', err);
         res.status(500).json({ success: false, error: 'Failed to fetch games' });
@@ -104,17 +140,17 @@ router.get('/:slug', async (req, res) => {
             return res.status(404).json({ success: false, error: 'Game not found.' });
         }
 
-        const packages = sortGamePackages(
-            game,
-            await Package.find({ game_id: game.id, is_active: 1 }).sort({ sort_order: 1, price: 1 }).lean()
-        );
+        const rawPackages = await Package.find({ game_id: game.id, is_active: 1 })
+            .sort({ sort_order: 1, price: 1 }).lean();
+        const formattedGame = formatPublicGame(game, rawPackages);
+
+        const siteSettings = await SiteSettings.findOne({ id: 1 }).lean();
+        const ordersPaused = Boolean(siteSettings && Number(siteSettings.orders_paused) === 1);
 
         res.json({
             success: true,
-            game: {
-                ...game,
-                packages
-            }
+            orders_paused: ordersPaused,
+            game: formattedGame
         });
     } catch (err) {
         console.error('Fetch game detail error:', err);

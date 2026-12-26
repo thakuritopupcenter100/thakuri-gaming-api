@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useToast } from '../context/ToastContext.jsx'
-import { useAuth } from '../context/AuthContext.jsx'
-import { paymentAPI, ordersAPI } from '../services/api.js'
+import { paymentAPI, ordersAPI, siteAPI } from '../services/api.js'
 import { getGameLogo } from '../utils/gameLogos.js'
 import { sortGamePackages, splitFreeFirePackages } from '../utils/packageSort.js'
 
@@ -32,14 +31,13 @@ const PAYMENT_METHODS = [
   },
 ]
 
-export default function TopupModal({ game, onClose }) {
+export default function TopupModal({ game, ordersPaused = false, onClose }) {
+  const [servicePaused, setServicePaused] = useState(Boolean(ordersPaused))
   const [selectedPackage, setSelectedPackage] = useState(null)
   const [paymentMethod, setPaymentMethod] = useState('esewa')
   const [paymentAccounts, setPaymentAccounts] = useState([])
   const [playerID, setPlayerID] = useState('')
   const [serverID, setServerID] = useState('')
-  const [robloxPassword, setRobloxPassword] = useState('')
-  const [showRobloxPassword, setShowRobloxPassword] = useState(false)
   const [customerEmail, setCustomerEmail] = useState('')
   const [robloxStep, setRobloxStep] = useState(1)
   const [txCode, setTxCode] = useState('')
@@ -50,11 +48,12 @@ export default function TopupModal({ game, onClose }) {
   const [khaltiSession, setKhaltiSession] = useState(null)
   const [verifyingKhalti, setVerifyingKhalti] = useState(false)
   const { showToast } = useToast()
-  const { currentUser } = useAuth()
 
   const sortedPackages = sortGamePackages(game, game?.packages)
   const isFreeFire = game?.slug === 'free-fire' || /free\s*fire/i.test(game?.name || '')
-  const isRoblox = game?.slug === 'roblox' || /roblox/i.test(game?.name || '')
+  const isRoblox = /^(roblox|robux(-code)?)$/i.test(String(game?.slug || '').trim()) || /roblox|robux/i.test(String(game?.name || ''))
+  const gameUnavailable = game?.is_available === false || (sortedPackages.length > 0 && sortedPackages.every(p => p.is_available === false))
+  const selectedUnavailable = selectedPackage?.is_available === false
   const { mainPackages, levelUpPackages, membershipPackages } = isFreeFire
     ? splitFreeFirePackages(sortedPackages)
     : { mainPackages: sortedPackages, levelUpPackages: [], membershipPackages: [] }
@@ -62,16 +61,23 @@ export default function TopupModal({ game, onClose }) {
   useEffect(() => {
     if (sortedPackages.length > 0) {
       const preselected = game.initialPackageId
-        ? sortedPackages.find(p => p.id === game.initialPackageId)
+        ? sortedPackages.find(p => p.id === game.initialPackageId && p.is_available !== false)
         : null
-      setSelectedPackage(preselected || sortedPackages[0])
+      const firstAvail = sortedPackages.find(p => p.is_available !== false)
+      setSelectedPackage(preselected || firstAvail || sortedPackages[0])
     }
     setRobloxStep(1)
-    setRobloxPassword('')
-    setShowRobloxPassword(false)
     setCustomerEmail('')
+    setServicePaused(Boolean(ordersPaused))
     fetchPaymentAccounts()
-  }, [game])
+    siteAPI.getInfo()
+      .then(({ data }) => {
+        if (data?.success && typeof data.orders_paused === 'boolean') {
+          setServicePaused(data.orders_paused)
+        }
+      })
+      .catch(() => {})
+  }, [game, ordersPaused])
 
   function handleRobloxNext() {
     if (robloxStep === 1) {
@@ -82,10 +88,6 @@ export default function TopupModal({ game, onClose }) {
       }
       if (!/^[a-zA-Z0-9_]{3,20}$/.test(cleanUser)) {
         showToast('Enter a valid Roblox Username (3–20 letters, numbers, or _)', 'warning')
-        return
-      }
-      if (!robloxPassword.trim()) {
-        showToast('Roblox Password is required', 'warning')
         return
       }
       setRobloxStep(2)
@@ -127,12 +129,12 @@ export default function TopupModal({ game, onClose }) {
   async function handleSubmit(e) {
     e.preventDefault()
     if (!selectedPackage) { showToast('Please select a package', 'warning'); return }
-    if (!playerID.trim()) { showToast(`${game.player_id_label || 'Player ID'} is required`, 'warning'); return }
-    if (isRoblox && !robloxPassword.trim()) {
-      showToast('Roblox Password is required', 'warning')
+    if (gameUnavailable || selectedUnavailable) {
+      showToast('Currently unavailable for top-up.', 'error')
       return
     }
-    if (game.requires_server_id === 1 && !serverID.trim()) {
+    if (!playerID.trim()) { showToast(`${game.player_id_label || 'Player ID'} is required`, 'warning'); return }
+    if (!isRoblox && game.requires_server_id === 1 && !serverID.trim()) {
       showToast(`${game.server_id_label || 'Server ID / Zone ID'} is required`, 'warning')
       return
     }
@@ -144,8 +146,7 @@ export default function TopupModal({ game, onClose }) {
           game_id: game.id || game.slug,
           package_id: selectedPackage.id,
           player_id: playerID.trim(),
-          server_id: game.requires_server_id ? serverID.trim() : null,
-          ...(isRoblox && robloxPassword.trim() ? { account_password: robloxPassword.trim() } : {}),
+          server_id: !isRoblox && game.requires_server_id ? serverID.trim() : null,
           ...(customerEmail.trim() ? { customer_email: customerEmail.trim() } : {}),
         })
         if (data.success && data.qr_data_url) {
@@ -155,6 +156,9 @@ export default function TopupModal({ game, onClose }) {
           showToast(data.error || 'Could not generate Khalti Dynamic QR', 'error')
         }
       } catch (err) {
+        if (err.response?.status === 503 && err.response?.data?.paused) {
+          setServicePaused(true)
+        }
         showToast(err.response?.data?.error || 'Failed to initiate Khalti payment', 'error')
       }
       setSubmitting(false)
@@ -176,8 +180,7 @@ export default function TopupModal({ game, onClose }) {
       formData.append('game_id', game.id || game.slug)
       formData.append('package_id', selectedPackage.id)
       formData.append('player_id', playerID.trim())
-      if (game.requires_server_id && serverID) formData.append('server_id', serverID)
-      if (isRoblox && robloxPassword.trim()) formData.append('account_password', robloxPassword.trim())
+      if (!isRoblox && game.requires_server_id && serverID) formData.append('server_id', serverID)
       if (customerEmail.trim()) formData.append('customer_email', customerEmail.trim())
       formData.append('payment_method', paymentMethod)
       if (txCode) formData.append('transaction_code', txCode)
@@ -191,6 +194,9 @@ export default function TopupModal({ game, onClose }) {
         showToast(data.error || 'Failed to place order', 'error')
       }
     } catch (err) {
+      if (err.response?.status === 503 && err.response?.data?.paused) {
+        setServicePaused(true)
+      }
       showToast(err.response?.data?.error || 'Network error. Please try again.', 'error')
     }
     setSubmitting(false)
@@ -237,10 +243,35 @@ export default function TopupModal({ game, onClose }) {
 
   return (
     <div className="modal-overlay active" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal-box" style={{ maxWidth: 580 }}>
-        <button className="modal-close" onClick={onClose}>&times;</button>
+      <div className="modal-box" role="dialog" aria-modal="true" style={{ maxWidth: 580 }}>
+        <button type="button" className="modal-close" aria-label="Close modal" onClick={onClose}>&times;</button>
 
-        {orderResult ? (
+        {servicePaused ? (
+          <div style={{ textAlign: 'center', padding: '28px 10px' }}>
+            <div style={{ fontSize: '3rem', marginBottom: 14 }}>⏸️</div>
+            <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.6rem', marginBottom: 10, color: '#fca5a5' }}>
+              Service Temporarily Paused
+            </h2>
+            <p style={{ color: 'var(--text-muted)', marginBottom: 22 }}>
+              New orders for all games are temporarily paused. Existing orders are unaffected. Please check back soon.
+            </p>
+            <button type="button" className="btn btn-outline" onClick={onClose}>Close</button>
+          </div>
+        ) : gameUnavailable ? (
+          <div style={{ textAlign: 'center', padding: '28px 10px' }}>
+            <div style={{ fontSize: '2.6rem', marginBottom: 12 }}>🚫</div>
+            <div style={{ display: 'inline-block', padding: '4px 12px', borderRadius: 999, background: 'rgba(239,68,68,0.16)', border: '1px solid rgba(239,68,68,0.45)', color: '#fca5a5', fontSize: '0.78rem', fontWeight: 800, letterSpacing: 1, marginBottom: 10 }}>
+              NOT AVAILABLE
+            </div>
+            <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.5rem', marginBottom: 8, color: '#f8fafc' }}>
+              {game.name}
+            </h2>
+            <p style={{ color: 'var(--text-muted)', marginBottom: 22 }}>
+              Currently unavailable for top-up.
+            </p>
+            <button type="button" className="btn btn-outline" onClick={onClose}>Close</button>
+          </div>
+        ) : orderResult ? (
           // Success State
           <div style={{ textAlign: 'center', padding: '20px 0' }}>
             <div style={{ fontSize: '3rem', marginBottom: 15 }}>🎉</div>
@@ -286,7 +317,7 @@ export default function TopupModal({ game, onClose }) {
             </div>
 
             {isRoblox && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 18 }}>
+              <div className="roblox-steps-grid">
                 {[
                   { step: 1, label: '1. Account' },
                   { step: 2, label: '2. Email (Opt.)' },
@@ -297,12 +328,8 @@ export default function TopupModal({ game, onClose }) {
                   return (
                     <div
                       key={item.step}
+                      className="roblox-step-pill"
                       style={{
-                        padding: '8px 10px',
-                        borderRadius: 'var(--radius-sm)',
-                        textAlign: 'center',
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
                         border: `1px solid ${active ? 'var(--primary-cyan)' : done ? 'rgba(34,197,94,0.45)' : 'var(--border-color)'}`,
                         background: active ? 'rgba(0,224,255,0.12)' : done ? 'rgba(34,197,94,0.08)' : 'rgba(255,255,255,0.03)',
                         color: active ? 'var(--primary-cyan)' : done ? '#22c55e' : 'var(--text-muted)',
@@ -318,7 +345,7 @@ export default function TopupModal({ game, onClose }) {
             {isRoblox && robloxStep === 1 && (
               <div>
                 <h4 style={{ color: 'var(--primary-cyan)', marginBottom: 10, fontSize: '0.85rem', fontWeight: 700, letterSpacing: 1 }}>
-                  STEP 1: ROBLOX USERNAME &amp; PASSWORD
+                  STEP 1: ROBLOX USERNAME
                 </h4>
                 <div className="form-group">
                   <label className="form-label">Roblox Username *</label>
@@ -330,41 +357,8 @@ export default function TopupModal({ game, onClose }) {
                     onChange={e => setPlayerID(e.target.value)}
                     autoFocus
                   />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Roblox Password *</label>
-                  <div style={{ position: 'relative' }}>
-                    <input
-                      className="form-input"
-                      type={showRobloxPassword ? 'text' : 'password'}
-                      placeholder="Enter your Roblox password"
-                      value={robloxPassword}
-                      onChange={e => setRobloxPassword(e.target.value)}
-                      style={{ paddingRight: 64 }}
-                      autoComplete="new-password"
-                      required
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowRobloxPassword(prev => !prev)}
-                      style={{
-                        position: 'absolute',
-                        right: 10,
-                        top: '50%',
-                        transform: 'translateY(-50%)',
-                        background: 'none',
-                        border: 'none',
-                        color: 'var(--primary-cyan)',
-                        cursor: 'pointer',
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                      }}
-                    >
-                      {showRobloxPassword ? 'Hide' : 'Show'}
-                    </button>
-                  </div>
                   <small style={{ display: 'block', color: 'var(--text-dim)', marginTop: 6, fontSize: '0.78rem' }}>
-                    🔐 Roblox username and password are required to proceed.
+                    🔒 Only your Roblox Username is required. Never share your password.
                   </small>
                 </div>
                 <button type="button" className="btn btn-primary" style={{ width: '100%' }} onClick={handleRobloxNext}>
@@ -392,11 +386,11 @@ export default function TopupModal({ game, onClose }) {
                     📧 Used only for order updates. Never enter your Gmail password.
                   </small>
                 </div>
-                <div style={{ display: 'flex', gap: 10 }}>
-                  <button type="button" className="btn btn-outline" style={{ flex: 1 }} onClick={() => setRobloxStep(1)}>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-outline" style={{ flex: '1 1 110px' }} onClick={() => setRobloxStep(1)}>
                     ← Back
                   </button>
-                  <button type="button" className="btn btn-primary" style={{ flex: 2 }} onClick={handleRobloxNext}>
+                  <button type="button" className="btn btn-primary" style={{ flex: '2 1 200px' }} onClick={handleRobloxNext}>
                     Next: Robux Package &amp; Payment →
                   </button>
                 </div>
@@ -421,9 +415,6 @@ export default function TopupModal({ game, onClose }) {
                   }}>
                     <div>
                       <div>👤 Username: <strong style={{ color: 'var(--primary-cyan)' }}>{playerID.trim()}</strong></div>
-                      {robloxPassword.trim() && (
-                        <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>🔑 Password: ••••••••</div>
-                      )}
                       {customerEmail.trim() && (
                         <div style={{ color: 'var(--text-muted)', marginTop: 2 }}>📧 Email: {customerEmail.trim()}</div>
                       )}
@@ -439,20 +430,40 @@ export default function TopupModal({ game, onClose }) {
               SELECT PACKAGE
             </h4>
             <div className="packages-grid">
-              {mainPackages.map(pkg => (
+              {mainPackages.map(pkg => {
+                const pkgUnavail = pkg.is_available === false
+                return (
                 <div
                   key={pkg.id}
                   className={`package-card ${selectedPackage?.id === pkg.id ? 'selected' : ''}`}
-                  onClick={() => setSelectedPackage(pkg)}
+                  style={pkgUnavail ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+                  onClick={() => !pkgUnavail && setSelectedPackage(pkg)}
                 >
-                  {pkg.badge && <span className="package-badge-label">{pkg.badge}</span>}
+                  {pkgUnavail
+                    ? <span className="package-badge-label" style={{ background: 'rgba(239,68,68,0.85)', color: '#fff' }}>NOT AVAILABLE</span>
+                    : (pkg.badge && <span className="package-badge-label">{pkg.badge}</span>)}
                   <div className="package-name">{pkg.name}</div>
-                  <div className="package-price">Rs. {pkg.price}</div>
-                  {pkg.original_price && pkg.original_price > pkg.price && (
-                    <div className="package-orig-price">Rs. {pkg.original_price}</div>
+                  {isRoblox ? (
+                    <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      {pkg.original_price != null && Number(pkg.original_price) > 0 && (
+                        <span className="package-orig-price" style={{ marginTop: 0 }}>Rs. {pkg.original_price}</span>
+                      )}
+                      <span className="package-price">Rs. {pkg.price}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="package-price">Rs. {pkg.price}</div>
+                      {pkg.original_price && pkg.original_price > pkg.price && (
+                        <div className="package-orig-price">Rs. {pkg.original_price}</div>
+                      )}
+                    </>
+                  )}
+                  {pkgUnavail && (
+                    <div style={{ fontSize: '0.68rem', color: '#fca5a5', marginTop: 4 }}>Currently unavailable for top-up.</div>
                   )}
                 </div>
-              ))}
+                )
+              })}
             </div>
 
             {isFreeFire && levelUpPackages.length > 0 && (
@@ -541,7 +552,12 @@ export default function TopupModal({ game, onClose }) {
                     </span>
                   )}
                 </div>
-                <strong style={{ color: 'var(--accent-gold)' }}>Rs. {selectedPackage.price}</strong>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                  {isRoblox && selectedPackage.original_price != null && Number(selectedPackage.original_price) > 0 && (
+                    <span className="package-orig-price" style={{ marginTop: 0 }}>Rs. {selectedPackage.original_price}</span>
+                  )}
+                  <strong style={{ color: 'var(--accent-gold)' }}>Rs. {selectedPackage.price}</strong>
+                </div>
               </div>
             )}
 
@@ -557,7 +573,7 @@ export default function TopupModal({ game, onClose }) {
                     placeholder={`Enter your ${game.player_id_label || 'Player ID'}`}
                     value={playerID} onChange={e => setPlayerID(e.target.value)} required />
                 </div>
-                {game.requires_server_id === 1 && (
+                {!isRoblox && game.requires_server_id === 1 && (
                   <div className="form-group">
                     <label className="form-label">Server ID / Zone ID *</label>
                     <input className="form-input" type="text" placeholder="Enter Server or Zone ID"
@@ -618,14 +634,14 @@ export default function TopupModal({ game, onClose }) {
                     target="_blank"
                     rel="noreferrer"
                     className="btn btn-outline"
-                    style={{ flex: 1, textAlign: 'center' }}
+                    style={{ flex: '1 1 180px', textAlign: 'center', minWidth: 0 }}
                   >
                     🟣 Khalti बाट तिर्नुहोस्
                   </a>
                   <button
                     type="button"
                     className="btn btn-primary"
-                    style={{ flex: 1 }}
+                    style={{ flex: '1 1 180px', minWidth: 0 }}
                     disabled={verifyingKhalti}
                     onClick={handleVerifyKhalti}
                   >
@@ -688,7 +704,7 @@ export default function TopupModal({ game, onClose }) {
                       <input
                         className="form-input"
                         type="text"
-                        placeholder="Transaction ID / Reference Code लेख्नुहोस् (उदा. 24XY123456)"
+                        placeholder="Transaction ID (उदा. 24XY123456)"
                         value={txCode}
                         onChange={e => setTxCode(e.target.value)}
                         required
@@ -704,13 +720,13 @@ export default function TopupModal({ game, onClose }) {
                           style={{ display: 'none' }}
                         />
                         <div className="upload-box-content">
-                          <span style={{ fontSize: '1.4rem' }}>{screenshot ? '✅' : '📸'}</span>
-                          <div>
+                          <span style={{ fontSize: '1.4rem', flexShrink: 0 }}>{screenshot ? '✅' : '📸'}</span>
+                          <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                             <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
                               {screenshot ? screenshot.name : 'पेमेन्ट Screenshot अपलोड गर्न यहाँ थिच्नुहोस्'}
                             </div>
                             <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                              JPG, PNG, WEBP सपोर्ट हुन्छ (अधिकतम 8MB)
+                              JPG, PNG, WEBP सपोर्ट हुन्छ (अधिकतम 4MB)
                             </div>
                           </div>
                         </div>
@@ -736,17 +752,17 @@ export default function TopupModal({ game, onClose }) {
                   </div>
                 )}
 
-                <div style={{ display: 'flex', gap: 10 }}>
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                   {isRoblox && (
-                    <button type="button" className="btn btn-outline" onClick={() => setRobloxStep(2)} disabled={submitting}>
+                    <button type="button" className="btn btn-outline" style={{ flex: '0 0 auto' }} onClick={() => setRobloxStep(2)} disabled={submitting}>
                       ← Back
                     </button>
                   )}
                   <button
                     type="submit"
                     className="btn btn-primary submit-payment-btn"
-                    style={{ flex: 1 }}
-                    disabled={submitting}
+                    style={{ flex: '1 1 220px', minWidth: 0 }}
+                    disabled={submitting || gameUnavailable || selectedUnavailable}
                   >
                     {submitting
                       ? (isKhaltiDynamic ? '⏳ Khalti QR बन्दैछ...' : '⏳ पेमेन्ट पठाउँदैछ...')
