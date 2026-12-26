@@ -8,6 +8,40 @@ const READ_ONLY_MATRIX_ENDPOINTS = new Set(['/profile', '/wallet', '/products'])
 const ALLOWED_MATRIX_ORIGIN = 'https://matrixgamingstore.com';
 const ALLOWED_MATRIX_BASE_PATH = '/api/v1/reseller';
 const LOCKED_DISPATCH_STATUSES = ['DISPATCHING', 'TIMEOUT_UNKNOWN', 'RECEIVED', 'PROCESSING', 'SUCCESS'];
+const MATRIX_HOLD_BLOCKED_STATUSES = ['DISPATCHING', 'TIMEOUT_UNKNOWN', 'RECEIVED', 'PROCESSING', 'PENDING', 'SUCCESS'];
+const TERMINAL_ORDER_STATUSES = ['completed', 'cancelled', 'failed'];
+const TERMINAL_SUPPLIER_STATUSES = ['SUCCESS', 'REJECTED', 'FAILED', 'CANCELLED'];
+
+function canHoldOrder(order) {
+    if (!order) {
+        return { allowed: false, reason: 'Order not found.' };
+    }
+    if (order.status === 'on_hold') {
+        return { allowed: false, reason: 'Order is already On Hold.' };
+    }
+    if (TERMINAL_ORDER_STATUSES.includes(order.status)) {
+        return { allowed: false, reason: `Cannot put a ${order.status} order on hold.` };
+    }
+    if (order.supplier_order_id && String(order.supplier_order_id).trim() !== '') {
+        return { allowed: false, reason: 'Order has already been sent to Matrix (supplier_order_id exists).' };
+    }
+    const supStatus = String(order.supplier_status || '').trim().toUpperCase();
+    if (supStatus && MATRIX_HOLD_BLOCKED_STATUSES.includes(supStatus)) {
+        return { allowed: false, reason: `Cannot hold order with supplier status "${supStatus}" (already sent or uncertain in Matrix).` };
+    }
+    if (order.supplier_idempotency_key && !supStatus) {
+        return { allowed: false, reason: 'Cannot hold order with an active supplier idempotency key and unknown dispatch state.' };
+    }
+    return { allowed: true };
+}
+
+function isTerminalOrderState(order) {
+    return Boolean(
+        order &&
+        (TERMINAL_ORDER_STATUSES.includes(order.status) ||
+         TERMINAL_SUPPLIER_STATUSES.includes(order.supplier_status))
+    );
+}
 
 function normalizeBaseUrl(rawUrl) {
     const cleaned = (rawUrl || DEFAULT_MATRIX_BASE_URL).trim().replace(/\/+$/, '');
@@ -50,14 +84,17 @@ function validateReadOnlyMatrixUrl(rawBaseUrl, endpoint) {
 
 function mapMatrixStatus(rawStatus) {
     const normalized = String(rawStatus || '').trim().toUpperCase();
-    if (normalized === 'COMPLETED' || normalized === 'SUCCESS' || normalized === 'APPROVED') {
+    if (normalized === 'COMPLETED' || normalized === 'SUCCESS' || normalized === 'APPROVED' || normalized === 'ORDER.COMPLETED') {
         return { supplierStatus: 'SUCCESS', orderStatus: 'completed' };
     }
-    if (normalized === 'REJECTED' || normalized === 'FAILED' || normalized === 'CANCELLED') {
-        return { supplierStatus: normalized, orderStatus: 'failed' };
+    if (normalized === 'ORDER.REJECTED' || normalized === 'REJECTED') {
+        return { supplierStatus: 'REJECTED', orderStatus: 'failed' };
     }
-    if (normalized === 'PROCESSING' || normalized === 'RECEIVED' || normalized === 'PENDING') {
-        return { supplierStatus: normalized, orderStatus: 'processing' };
+    if (normalized === 'ORDER.FAILED' || normalized === 'FAILED' || normalized === 'CANCELLED') {
+        return { supplierStatus: normalized === 'ORDER.FAILED' ? 'FAILED' : normalized, orderStatus: 'failed' };
+    }
+    if (normalized === 'ORDER.PROCESSING' || normalized === 'PROCESSING' || normalized === 'RECEIVED' || normalized === 'PENDING') {
+        return { supplierStatus: normalized === 'ORDER.PROCESSING' ? 'PROCESSING' : normalized, orderStatus: 'processing' };
     }
     return { supplierStatus: normalized || 'UNKNOWN', orderStatus: null };
 }
@@ -69,6 +106,46 @@ function isTestModeResponse(data, cfg, rootPayload = null) {
         rootPayload?.test === true ||
         String(data?.mode || rootPayload?.mode || '').trim().toLowerCase() === 'test'
     );
+}
+
+function extractMatrixErrorMessage(rawPayload, fallback = '') {
+    const data = rawPayload?.data && typeof rawPayload.data === 'object' ? rawPayload.data : null;
+    const candidates = [
+        data?.reason,
+        data?.message,
+        data?.error,
+        rawPayload?.reason,
+        rawPayload?.message,
+        rawPayload?.error
+    ];
+    for (const val of candidates) {
+        if (typeof val === 'string' && val.trim().length > 0) {
+            return val.trim();
+        }
+    }
+    return fallback;
+}
+
+function isPubgOrder(order) {
+    return Number(order?.game_id) === 6 || /pubg/i.test(String(order?.game_name || ''));
+}
+
+function isInvalidUidError(errMsg, rawPayload = null) {
+    const data = rawPayload?.data && typeof rawPayload.data === 'object' ? rawPayload.data : null;
+    const codeText = String(data?.code || data?.error_code || rawPayload?.code || rawPayload?.error_code || '').trim();
+    const combined = `${errMsg || ''} ${codeText}`.trim();
+    if (!combined) return false;
+    if (/timeout|timed out|insufficient|balance|rate limit|too many|maintenance|unavailable|network|econn|502|503|504/i.test(combined)) {
+        return false;
+    }
+    return /invalid.*(uid|player|user|account|id)|(uid|player|account).*(invalid|not\s*found|incorrect|wrong)|wrong.*(uid|player\s*id)|invalid_player|invalid_uid/i.test(combined);
+}
+
+function resolveFailureOrderStatus(order, errMsg, rawPayload = null) {
+    if (isPubgOrder(order) && isInvalidUidError(errMsg, rawPayload)) {
+        return 'cancelled';
+    }
+    return 'failed';
 }
 
 class SupplierService {
@@ -468,6 +545,14 @@ class SupplierService {
             };
         }
 
+        if (order.status === 'on_hold') {
+            return {
+                success: false,
+                code: 'ORDER_ON_HOLD',
+                message: 'Order is On Hold and cannot be dispatched to Matrix.'
+            };
+        }
+
         const cfg = this.getMatrixConfig();
         if (!cfg.configured) {
             return {
@@ -547,6 +632,7 @@ class SupplierService {
                 {
                     id: order.id,
                     payment_verified: 'verified',
+                    status: { $nin: ['on_hold', ...TERMINAL_ORDER_STATUSES] },
                     $or: [
                         { supplier_order_id: null },
                         { supplier_order_id: '' },
@@ -627,26 +713,34 @@ class SupplierService {
             });
 
             if (!res.ok) {
-                const errMsg = res.data?.message || res.data?.error || `Supplier API returned HTTP ${res.statusCode}`;
-                // Definite 4xx rejection allows safe manual retry after fixing; 5xx is ambiguous so lock as TIMEOUT_UNKNOWN
-                const nextSupplierStatus = res.statusCode >= 500 ? 'TIMEOUT_UNKNOWN' : 'ERROR';
+                const errMsg = extractMatrixErrorMessage(res.data, `Supplier API returned HTTP ${res.statusCode}`);
+                // Definite 4xx rejection vs ambiguous 5xx timeout/error
+                const isAmbiguous = res.statusCode >= 500;
+                const invalidPubgUid = !isAmbiguous && isPubgOrder(order) && isInvalidUidError(errMsg, res.data);
+                const nextSupplierStatus = isAmbiguous
+                    ? 'TIMEOUT_UNKNOWN'
+                    : (invalidPubgUid ? 'REJECTED' : 'ERROR');
+                const updateSet = {
+                    supplier_provider: 'matrix',
+                    supplier_status: nextSupplierStatus,
+                    supplier_failure_reason: errMsg,
+                    supplier_response: JSON.stringify(res.data || { statusCode: res.statusCode }),
+                    supplier_last_checked_at: new Date(),
+                    updated_at: new Date()
+                };
+                if (!isAmbiguous) {
+                    updateSet.status = invalidPubgUid ? 'cancelled' : 'failed';
+                    updateSet.admin_notes = errMsg;
+                }
                 await Order.updateOne(
                     { id: order.id },
-                    {
-                        $set: {
-                            supplier_provider: 'matrix',
-                            supplier_status: nextSupplierStatus,
-                            supplier_failure_reason: errMsg,
-                            supplier_response: JSON.stringify(res.data || { statusCode: res.statusCode }),
-                            supplier_last_checked_at: new Date(),
-                            updated_at: new Date()
-                        }
-                    }
+                    { $set: updateSet }
                 );
                 return {
                     success: false,
-                    code: nextSupplierStatus === 'TIMEOUT_UNKNOWN' ? 'MANUAL_REVIEW_REQUIRED' : 'SUPPLIER_REJECTED',
+                    code: isAmbiguous ? 'MANUAL_REVIEW_REQUIRED' : (invalidPubgUid ? 'INVALID_UID' : 'SUPPLIER_REJECTED'),
                     status: nextSupplierStatus,
+                    order_status: updateSet.status || order.status,
                     message: errMsg,
                     statusCode: res.statusCode
                 };
@@ -656,6 +750,9 @@ class SupplierService {
             const supplierOrderId = String(data.order_id || data.id || order.supplier_order_id || '');
             const rawStatus = data.status || 'Received';
             const mapped = mapMatrixStatus(rawStatus);
+            const failureReason = mapped.orderStatus === 'failed'
+                ? extractMatrixErrorMessage(res.data, 'Order rejected by supplier')
+                : null;
 
             const updateFields = {
                 supplier_provider: 'matrix',
@@ -663,12 +760,15 @@ class SupplierService {
                 supplier_status: mapped.supplierStatus,
                 supplier_response: JSON.stringify(res.data),
                 supplier_last_checked_at: new Date(),
-                supplier_failure_reason: mapped.orderStatus === 'failed' ? (data.reason || data.message || 'Order rejected by supplier') : null,
+                supplier_failure_reason: failureReason,
                 updated_at: new Date()
             };
 
             const isSimulated = isTestModeResponse(data, cfg, res.data);
-            if (mapped.orderStatus && !(mapped.orderStatus === 'completed' && isSimulated)) {
+            if (mapped.orderStatus === 'failed') {
+                updateFields.status = resolveFailureOrderStatus(order, failureReason, res.data);
+                updateFields.admin_notes = failureReason;
+            } else if (mapped.orderStatus && !(mapped.orderStatus === 'completed' && isSimulated)) {
                 updateFields.status = mapped.orderStatus;
             }
 
@@ -682,7 +782,7 @@ class SupplierService {
                 status: mapped.supplierStatus,
                 order_status: updateFields.status || order.status,
                 message: mapped.orderStatus === 'failed'
-                    ? `Supplier rejected order: ${updateFields.supplier_failure_reason}`
+                    ? `Supplier rejected order: ${failureReason}`
                     : `Order submitted to Matrix (${cfg.mode.toUpperCase()} mode). Status: ${mapped.supplierStatus}`,
                 raw: res.data
             };
@@ -730,6 +830,17 @@ class SupplierService {
         }
 
         try {
+            if (isTerminalOrderState(order)) {
+                return {
+                    success: true,
+                    updated: false,
+                    ignored_stale: true,
+                    status: order.supplier_status || String(order.status || '').toUpperCase(),
+                    order: order.toObject ? order.toObject() : order,
+                    message: `Order ${order.id} is already in terminal state (${order.status}/${order.supplier_status || 'none'}); status check skipped.`
+                };
+            }
+
             const res = await this._matrixRequest(
                 'GET',
                 `/orders/${encodeURIComponent(order.supplier_order_id)}`
@@ -738,7 +849,11 @@ class SupplierService {
             if (!res.ok) {
                 const errMsg = res.data?.message || res.data?.error || `HTTP ${res.statusCode}`;
                 await Order.updateOne(
-                    { id: order.id },
+                    {
+                        id: order.id,
+                        status: { $nin: TERMINAL_ORDER_STATUSES },
+                        supplier_status: { $nin: TERMINAL_SUPPLIER_STATUSES }
+                    },
                     {
                         $set: {
                             supplier_last_checked_at: new Date(),
@@ -752,19 +867,23 @@ class SupplierService {
 
             const data = res.data?.data || res.data || {};
             const mapped = mapMatrixStatus(data.status);
+            const failureReason = mapped.orderStatus === 'failed'
+                ? extractMatrixErrorMessage(res.data, 'Rejected by supplier')
+                : null;
             const updateFields = {
                 supplier_status: mapped.supplierStatus,
                 supplier_response: JSON.stringify(res.data),
                 supplier_last_checked_at: new Date(),
-                supplier_failure_reason: mapped.orderStatus === 'failed'
-                    ? (data.reason || data.message || 'Rejected by supplier')
-                    : null,
+                supplier_failure_reason: failureReason,
                 updated_at: new Date()
             };
 
             const isSimulated = isTestModeResponse(data, cfg, res.data);
             // Only update customer order status if payment is verified, and never complete a real order from a test-mode response
-            if (
+            if (mapped.orderStatus === 'failed') {
+                updateFields.status = resolveFailureOrderStatus(order, failureReason, res.data);
+                updateFields.admin_notes = failureReason;
+            } else if (
                 mapped.orderStatus &&
                 (mapped.orderStatus !== 'completed' || (order.payment_verified === 'verified' && !isSimulated))
             ) {
@@ -772,13 +891,30 @@ class SupplierService {
             }
 
             const updated = await Order.findOneAndUpdate(
-                { id: order.id },
+                {
+                    id: order.id,
+                    status: { $nin: TERMINAL_ORDER_STATUSES },
+                    supplier_status: { $nin: TERMINAL_SUPPLIER_STATUSES }
+                },
                 { $set: updateFields },
                 { returnDocument: 'after' }
             ).lean();
 
+            if (!updated) {
+                const latest = await Order.findOne({ id: order.id }).lean();
+                return {
+                    success: true,
+                    updated: false,
+                    ignored_stale: true,
+                    status: latest?.supplier_status || mapped.supplierStatus,
+                    order: latest || null,
+                    message: `Ignored stale status (${mapped.supplierStatus}) because Order ${order.id} already reached a terminal state.`
+                };
+            }
+
             return {
                 success: true,
+                updated: true,
                 status: mapped.supplierStatus,
                 order: updated,
                 raw: res.data
@@ -846,14 +982,15 @@ class SupplierService {
     /**
      * Parse official Matrix webhook payload fields safely.
      */
-    parseWebhookPayload(payload, eventIdHeader = '') {
+    parseWebhookPayload(payload, eventIdHeader = '', eventHeader = '') {
         const data = (payload && typeof payload.data === 'object' && payload.data !== null)
             ? payload.data
             : (payload && typeof payload === 'object' ? payload : {});
         const payloadId = payload?.id !== undefined && payload?.id !== null ? String(payload.id).trim() : '';
         const headerEventId = String(eventIdHeader || '').trim();
         const eventId = headerEventId || payloadId;
-        const type = payload?.type ? String(payload.type).trim() : (payload?.event ? String(payload.event).trim() : '');
+        const headerEventType = String(eventHeader || '').trim();
+        const type = headerEventType || (payload?.type ? String(payload.type).trim() : (payload?.event ? String(payload.event).trim() : ''));
         const createdAt = payload?.created_at ? String(payload.created_at).trim() : null;
         const supplierOrderId = data.order_id !== undefined && data.order_id !== null
             ? String(data.order_id).trim()
@@ -881,7 +1018,7 @@ class SupplierService {
      * (including safe TIMEOUT_UNKNOWN recovery and conflict rejection).
      */
     async handleWebhookEvent(payload, options = {}) {
-        const parsed = this.parseWebhookPayload(payload, options.eventIdHeader);
+        const parsed = this.parseWebhookPayload(payload, options.eventIdHeader, options.eventHeader);
         const { eventId, payloadId, type, createdAt, supplierOrderId, clientOrderId, status, data } = parsed;
 
         if (!supplierOrderId && !clientOrderId) {
@@ -958,14 +1095,15 @@ class SupplierService {
 
         const mapped = mapMatrixStatus(status || type);
         const now = new Date();
+        const failureReason = mapped.orderStatus === 'failed'
+            ? extractMatrixErrorMessage(payload, 'Rejected by supplier webhook')
+            : null;
         const updateFields = {
             supplier_provider: 'matrix',
             supplier_status: mapped.supplierStatus,
             supplier_response: JSON.stringify(payload),
             supplier_last_checked_at: now,
-            supplier_failure_reason: mapped.orderStatus === 'failed'
-                ? (data.reason || data.message || 'Rejected by supplier webhook')
-                : null,
+            supplier_failure_reason: failureReason,
             last_webhook_event_id: eventId || order.last_webhook_event_id || null,
             last_webhook_at: now,
             updated_at: now
@@ -979,22 +1117,25 @@ class SupplierService {
             updateFields.supplier_idempotency_key = clientOrderId;
         }
 
-        // Do not regress an already completed/SUCCESS order back to processing/pending
-        const alreadyFinalSuccess = order.supplier_status === 'SUCCESS' || order.status === 'completed';
-        if (alreadyFinalSuccess && mapped.supplierStatus !== 'SUCCESS') {
+        // Never regress or overwrite any existing terminal order/supplier status
+        if (isTerminalOrderState(order)) {
             await markEvent('ignored_stale', order.id);
             return {
                 updated: false,
+                ignored_stale: true,
                 duplicate: false,
                 conflict: false,
                 order: order.toObject ? order.toObject() : order,
-                reason: `Ignored stale webhook status (${mapped.supplierStatus}) for already completed Order ${order.id}.`
+                reason: `Ignored stale/conflicting webhook status (${mapped.supplierStatus}) for terminal Order ${order.id} (${order.status}/${order.supplier_status || 'none'}).`
             };
         }
 
         const cfg = this.getMatrixConfig();
         const isSimulated = isTestModeResponse(data, cfg, payload);
-        if (
+        if (mapped.orderStatus === 'failed') {
+            updateFields.status = resolveFailureOrderStatus(order, failureReason, payload);
+            updateFields.admin_notes = failureReason;
+        } else if (
             mapped.orderStatus &&
             (mapped.orderStatus !== 'completed' || (order.payment_verified === 'verified' && !isSimulated))
         ) {
@@ -1002,10 +1143,27 @@ class SupplierService {
         }
 
         const updatedOrder = await Order.findOneAndUpdate(
-            { id: order.id },
+            {
+                id: order.id,
+                status: { $nin: TERMINAL_ORDER_STATUSES },
+                supplier_status: { $nin: TERMINAL_SUPPLIER_STATUSES }
+            },
             { $set: updateFields },
             { returnDocument: 'after' }
         ).lean();
+
+        if (!updatedOrder) {
+            const latest = await Order.findOne({ id: order.id }).lean();
+            await markEvent('ignored_stale', order.id);
+            return {
+                updated: false,
+                ignored_stale: true,
+                duplicate: false,
+                conflict: false,
+                order: latest || null,
+                reason: `Ignored stale/conflicting webhook status (${mapped.supplierStatus}) because Order ${order.id} reached a terminal state concurrently.`
+            };
+        }
 
         await markEvent('updated', order.id);
         return {
@@ -1164,4 +1322,5 @@ class SupplierService {
 module.exports = new SupplierService();
 module.exports.mapMatrixStatus = mapMatrixStatus;
 module.exports.validateReadOnlyMatrixUrl = validateReadOnlyMatrixUrl;
+module.exports.canHoldOrder = canHoldOrder;
 module.exports.LOCKED_DISPATCH_STATUSES = LOCKED_DISPATCH_STATUSES;

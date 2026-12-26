@@ -106,7 +106,7 @@ const OrderSchema = new Schema({
     verified_by: { type: String, default: null },
     verified_at: { type: Date, default: null },
     verification_note: { type: String, default: '' },
-    status: { type: String, enum: ['pending', 'processing', 'completed', 'failed', 'cancelled'], default: 'pending', index: true },
+    status: { type: String, enum: ['pending', 'processing', 'on_hold', 'completed', 'failed', 'cancelled'], default: 'pending', index: true },
     admin_notes: { type: String, default: '' },
     messages: {
         type: [{
@@ -126,6 +126,10 @@ const OrderSchema = new Schema({
     supplier_failure_reason: { type: String, default: null },
     last_webhook_event_id: { type: String, default: null },
     last_webhook_at: { type: Date, default: null },
+    was_on_hold: { type: Boolean, default: false },
+    manual_topup_confirmed: { type: Boolean, default: false },
+    manual_topup_confirmed_at: { type: Date, default: null },
+    manual_topup_confirmed_by: { type: String, default: null },
     created_at: { type: Date, default: Date.now },
     updated_at: { type: Date, default: Date.now }
 }, {
@@ -178,7 +182,8 @@ const SiteSettingsSchema = new Schema({
     paused_by: { type: String, default: null },
     website_design: { type: Schema.Types.Mixed, default: null },
     website_design_updated_at: { type: Date, default: null },
-    website_design_updated_by: { type: String, default: null }
+    website_design_updated_by: { type: String, default: null },
+    owner_pin_hash: { type: String, default: null, select: false }
 }, {
     toJSON: { virtuals: true },
     toObject: { virtuals: true }
@@ -253,6 +258,35 @@ const DistributedLockSchema = new mongoose.Schema({
 
 const DistributedLock = mongoose.models.DistributedLock || mongoose.model('DistributedLock', DistributedLockSchema);
 
+const PasswordAccessRequestSchema = new mongoose.Schema({
+    id: { type: String, required: true, unique: true, index: true },
+    order_id: { type: String, required: true, index: true },
+    requested_by: { type: String, required: true },
+    reason: { type: String, default: '' },
+    status: { type: String, enum: ['pending', 'approved', 'rejected', 'expired', 'revoked'], default: 'pending', index: true },
+    approved_by: { type: String, default: null },
+    approved_at: { type: Date, default: null },
+    expires_at: { type: Date, default: null },
+    accessed_count: { type: Number, default: 0 },
+    last_accessed_at: { type: Date, default: null },
+    created_at: { type: Date, default: Date.now }
+});
+
+const PasswordAccessRequest = mongoose.models.PasswordAccessRequest || mongoose.model('PasswordAccessRequest', PasswordAccessRequestSchema);
+
+const PasswordAccessAuditSchema = new mongoose.Schema({
+    order_id: { type: String, required: true, index: true },
+    request_id: { type: String, default: null },
+    action: { type: String, enum: ['requested', 'approved', 'rejected', 'viewed', 'copied', 'hidden', 'denied'], required: true },
+    actor: { type: String, required: true },
+    actor_role: { type: String, default: 'admin' },
+    ip: { type: String, default: '' },
+    details: { type: String, default: '' },
+    created_at: { type: Date, default: Date.now }
+});
+
+const PasswordAccessAudit = mongoose.models.PasswordAccessAudit || mongoose.model('PasswordAccessAudit', PasswordAccessAuditSchema);
+
 module.exports = {
     Counter,
     getNextSequence,
@@ -265,5 +299,7 @@ module.exports = {
     SiteSettings,
     Media,
     WebhookEvent,
-    DistributedLock
+    DistributedLock,
+    PasswordAccessRequest,
+    PasswordAccessAudit
 };

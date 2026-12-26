@@ -48,4 +48,6 @@ jobs:
 
       - name: Run isolated MongoDB 7 integration tests
         working-directory: thakuri-gaming-api
-        run: node test/mongo_integration_test.js
+        run: |
+          node test/mongo_integration_test.js
+          node test/backup_restore_mongo_integration_test.js
