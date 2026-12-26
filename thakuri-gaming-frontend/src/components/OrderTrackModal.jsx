@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useAuth } from '../context/AuthContext.jsx'
 import { ordersAPI } from '../services/api.js'
 import { createOrderSocket } from '../utils/wsClient.js'
+import { formatNepalDateTime } from '../utils/dateFormat.js'
 
 export default function OrderTrackModal({ onClose, onOpenAuth }) {
   const { currentUser } = useAuth()
@@ -72,16 +73,13 @@ export default function OrderTrackModal({ onClose, onOpenAuth }) {
   }
 
   function formatDate(dateStr) {
-    if (!dateStr) return '—'
-    const d = new Date(dateStr)
-    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) +
-      ' ' + d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+    return formatNepalDateTime(dateStr)
   }
 
   return (
     <div className="modal-overlay active" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal-box" style={{ maxWidth: 520 }}>
-        <button className="modal-close" onClick={onClose}>&times;</button>
+      <div className="modal-box" role="dialog" aria-modal="true" style={{ maxWidth: 520 }}>
+        <button type="button" className="modal-close" aria-label="Close modal" onClick={onClose}>&times;</button>
 
         <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.5rem', marginBottom: 6 }}>
           🔍 Track Your Order
@@ -107,10 +105,9 @@ export default function OrderTrackModal({ onClose, onOpenAuth }) {
             <label className="form-label">
               {currentUser ? 'Player ID / Transaction Code (optional for your own orders)' : 'Verification (Required for Guest Orders)'}
             </label>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div className="track-verify-row">
               <select
-                className="form-input"
-                style={{ width: 170, flexShrink: 0 }}
+                className="form-input track-verify-select"
                 value={verifyType}
                 onChange={e => setVerifyType(e.target.value)}
               >
@@ -155,17 +152,17 @@ export default function OrderTrackModal({ onClose, onOpenAuth }) {
             paddingTop: 16,
             marginTop: 8
           }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
               <div>
                 <div style={{ fontFamily: 'var(--font-heading)', fontWeight: 800, fontSize: '1.1rem' }}>
                   Order <span style={{ color: 'var(--primary-cyan)' }}>#{order.id}</span>
                 </div>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>{formatDate(order.created_at)}</div>
               </div>
-              <span className={`status-badge status-${order.status}`}>{order.status?.toUpperCase()}</span>
+              <span className={`status-badge status-${order.status}`}>{order.status === 'on_hold' ? 'On Hold' : order.status?.toUpperCase()}</span>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
+            <div className="detail-grid-2" style={{ marginBottom: 12 }}>
               {[
                 { label: '🎮 Game', value: order.game_name },
                 { label: '📦 Package', value: order.package_name },
@@ -176,7 +173,7 @@ export default function OrderTrackModal({ onClose, onOpenAuth }) {
                 { label: '🔍 Payment Status', value: order.payment_verified || 'unverified' },
                 order.supplier_status ? { label: '🚀 Delivery Status', value: order.supplier_status } : null,
               ].filter(Boolean).map(item => (
-                <div key={item.label} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '9px 11px' }}>
+                <div key={item.label} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '9px 11px', minWidth: 0 }}>
                   <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase', marginBottom: 3 }}>{item.label}</div>
                   <div style={{ fontWeight: 700, fontSize: '0.85rem', color: item.color || 'var(--text-white)', fontFamily: item.mono ? 'monospace' : 'inherit', wordBreak: 'break-all' }}>
                     {item.value || '—'}
@@ -184,6 +181,12 @@ export default function OrderTrackModal({ onClose, onOpenAuth }) {
                 </div>
               ))}
             </div>
+
+            {order.supplier_failure_reason && (
+              <div style={{ background: 'rgba(248,113,113,0.08)', border: '1px solid rgba(248,113,113,0.35)', borderRadius: 'var(--radius-sm)', padding: '10px 12px', marginBottom: 10, fontSize: '0.84rem', color: '#fca5a5' }}>
+                <strong>⚠️ Delivery Error:</strong> {order.supplier_failure_reason}
+              </div>
+            )}
 
             {order.admin_notes && (
               <div style={{ background: 'rgba(0,224,255,0.06)', border: '1px solid rgba(0,224,255,0.25)', borderRadius: 'var(--radius-sm)', padding: '10px 12px', marginBottom: 10, fontSize: '0.84rem', color: 'var(--primary-cyan)' }}>

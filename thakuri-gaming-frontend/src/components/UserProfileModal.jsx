@@ -3,6 +3,8 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
 import { ordersAPI } from '../services/api.js'
 import { createOrderSocket } from '../utils/wsClient.js'
+import { getAuthorizedMediaUrl } from '../utils/mediaUrl.js'
+import { formatNepalDateTime } from '../utils/dateFormat.js'
 
 export default function UserProfileModal({ onClose, ordersOnly = false }) {
   const { currentUser } = useAuth()
@@ -90,18 +92,15 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
   }
 
   function formatDate(dateStr) {
-    if (!dateStr) return '—'
-    const d = new Date(dateStr)
-    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) +
-      ' ' + d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+    return formatNepalDateTime(dateStr)
   }
 
   if (!currentUser) return null
 
   return (
     <div className="modal-overlay active" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal-box" style={{ maxWidth: 560 }}>
-        <button className="modal-close" onClick={onClose}>&times;</button>
+      <div className="modal-box" role="dialog" aria-modal="true" style={{ maxWidth: 560 }}>
+        <button type="button" className="modal-close" aria-label="Close modal" onClick={onClose}>&times;</button>
 
         <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.5rem', marginBottom: ordersOnly ? 8 : 20 }}>
           {ordersOnly ? '📦 My Orders' : '👤 My Profile'}
@@ -109,16 +108,16 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
 
         {/* Profile Info */}
         {!ordersOnly && (
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15, marginBottom: 25 }}>
+          <div className="detail-grid-2" style={{ gap: 15, marginBottom: 25 }}>
             {[
               { label: 'Name', value: currentUser.name, color: 'var(--text-white)' },
               { label: 'Email', value: currentUser.email, color: 'var(--text-muted)' },
               { label: 'Phone', value: currentUser.phone || 'Not set', color: 'var(--text-muted)' },
               { label: 'Wallet Balance', value: `Rs. ${currentUser.wallet_balance || 0}`, color: 'var(--accent-gold)' },
             ].map(({ label, value, color }) => (
-              <div key={label} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '14px 16px' }}>
+              <div key={label} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-sm)', padding: '14px 16px', minWidth: 0 }}>
                 <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', fontWeight: 700, marginBottom: 5, textTransform: 'uppercase' }}>{label}</div>
-                <div style={{ fontWeight: 700, color, fontFamily: label === 'Wallet Balance' ? 'var(--font-heading)' : 'inherit', fontSize: label === 'Wallet Balance' ? '1.4rem' : '0.95rem' }}>{value}</div>
+                <div style={{ fontWeight: 700, color, fontFamily: label === 'Wallet Balance' ? 'var(--font-heading)' : 'inherit', fontSize: label === 'Wallet Balance' ? '1.4rem' : '0.95rem', wordBreak: 'break-word' }}>{value}</div>
               </div>
             ))}
           </div>
@@ -138,6 +137,7 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
               <div
                 key={o.id}
                 onClick={() => setSelectedOrder(o)}
+                className="order-summary-row"
                 style={{
                   background: 'rgba(255,255,255,0.03)',
                   border: '1px solid var(--border-color)',
@@ -146,25 +146,27 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 10,
                   cursor: 'pointer',
                   transition: 'all 0.2s ease',
                 }}
                 onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--primary-cyan)'; e.currentTarget.style.background = 'rgba(0,224,255,0.04)' }}
                 onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border-color)'; e.currentTarget.style.background = 'rgba(255,255,255,0.03)' }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: '1 1 180px' }}>
                   <div style={{
                     width: 38, height: 38, borderRadius: 'var(--radius-sm)',
                     background: 'rgba(0,224,255,0.1)', display: 'flex', alignItems: 'center',
                     justifyContent: 'center', fontSize: '1.1rem', flexShrink: 0
                   }}>🎮</div>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>{o.game_name} - {o.package_name}</div>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: 2 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.9rem', wordBreak: 'break-word' }}>{o.game_name} - {o.package_name}</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: 2, wordBreak: 'break-word' }}>
                       <span style={{ fontFamily: 'monospace', color: 'var(--primary-cyan)' }}>#{o.id}</span> • Player: <span style={{ fontFamily: 'monospace' }}>{o.player_id}</span>
                     </div>
                     {o.admin_notes && (
-                      <div style={{ fontSize: '0.74rem', color: 'var(--accent-gold)', marginTop: 3 }}>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--accent-gold)', marginTop: 3, wordBreak: 'break-word' }}>
                         💬 Admin: {o.admin_notes}
                       </div>
                     )}
@@ -172,7 +174,7 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
                 </div>
                 <div style={{ textAlign: 'right', flexShrink: 0 }}>
                   <div style={{ fontWeight: 800, color: 'var(--accent-gold)', fontFamily: 'var(--font-heading)' }}>Rs. {o.price}</div>
-                  <span className={`status-badge status-${o.status}`}>{o.status?.toUpperCase()}</span>
+                  <span className={`status-badge status-${o.status}`}>{o.status === 'on_hold' ? 'On Hold' : o.status?.toUpperCase()}</span>
                 </div>
               </div>
             ))}
@@ -187,8 +189,8 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
           style={{ zIndex: 1100 }}
           onClick={e => e.target === e.currentTarget && setSelectedOrder(null)}
         >
-          <div className="modal-box" style={{ maxWidth: 480 }}>
-            <button className="modal-close" onClick={() => setSelectedOrder(null)}>&times;</button>
+          <div className="modal-box" role="dialog" aria-modal="true" style={{ maxWidth: 480 }}>
+            <button type="button" className="modal-close" aria-label="Close modal" onClick={() => setSelectedOrder(null)}>&times;</button>
 
             {/* Header */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
@@ -202,13 +204,13 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
                   Order <span style={{ color: 'var(--primary-cyan)' }}>#{selectedOrder.id}</span>
                 </h3>
                 <span className={`status-badge status-${selectedOrder.status}`} style={{ marginTop: 4 }}>
-                  {selectedOrder.status?.toUpperCase()}
+                  {selectedOrder.status === 'on_hold' ? 'On Hold' : selectedOrder.status?.toUpperCase()}
                 </span>
               </div>
             </div>
 
             {/* Detail Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 16 }}>
+            <div className="detail-grid-2" style={{ marginBottom: 16 }}>
               {[
                 { label: '🎮 Game', value: selectedOrder.game_name },
                 { label: '📦 Package', value: selectedOrder.package_name },
@@ -223,7 +225,8 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
                   background: 'rgba(255,255,255,0.03)',
                   border: '1px solid var(--border-color)',
                   borderRadius: 'var(--radius-sm)',
-                  padding: '10px 12px'
+                  padding: '10px 12px',
+                  minWidth: 0
                 }}>
                   <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase', marginBottom: 4 }}>
                     {item.label}
@@ -248,7 +251,7 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
                 <div style={{
                   background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)',
                   borderRadius: 'var(--radius-sm)', padding: '10px 12px',
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8
                 }}>
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase' }}>🔍 Payment Status</span>
                   <span className={`status-badge status-${selectedOrder.payment_verified === 'verified' ? 'completed' : selectedOrder.payment_verified === 'rejected' ? 'cancelled' : 'pending'}`}>
@@ -264,7 +267,7 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
                 <div style={{
                   background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)',
                   borderRadius: 'var(--radius-sm)', padding: '10px 12px',
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8
                 }}>
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase' }}>🚀 Supplier Top-Up</span>
                   <span className={`status-badge status-${selectedOrder.supplier_status === 'SUCCESS' ? 'completed' : 'pending'}`}>
@@ -281,7 +284,7 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
               <div style={{ marginBottom: 14 }}>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase', marginBottom: 6 }}>🖼️ Payment Proof</div>
                 <img
-                  src={selectedOrder.screenshot_path}
+                  src={getAuthorizedMediaUrl(selectedOrder.screenshot_path, false)}
                   alt="Payment Proof"
                   style={{
                     maxWidth: '100%', maxHeight: 250, borderRadius: 'var(--radius-sm)',
@@ -341,7 +344,7 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
                   placeholder="Type message to admin (e.g. correct UID)..."
                   value={replyText}
                   onChange={e => setReplyText(e.target.value)}
-                  style={{ flex: 1, fontSize: '0.85rem', padding: '8px 10px' }}
+                  style={{ flex: 1, minWidth: 0, fontSize: '0.85rem', padding: '8px 10px' }}
                 />
                 <button type="submit" className="btn btn-primary btn-sm" disabled={sendingReply || !replyText.trim()}>
                   {sendingReply ? '⏳' : 'Send'}
@@ -352,7 +355,7 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
             {/* Timestamps */}
             <div style={{
               borderTop: '1px solid var(--border-color)', paddingTop: 10, marginTop: 8,
-              display: 'flex', justifyContent: 'space-between', fontSize: '0.68rem', color: 'var(--text-dim)'
+              display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, fontSize: '0.68rem', color: 'var(--text-dim)'
             }}>
               <span>Created: {formatDate(selectedOrder.created_at)}</span>
               {selectedOrder.updated_at && <span>Updated: {formatDate(selectedOrder.updated_at)}</span>}

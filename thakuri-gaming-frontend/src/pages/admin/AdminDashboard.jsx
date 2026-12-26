@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { getGameLogo } from '../../utils/gameLogos.js'
 import { createOrderSocket } from '../../utils/wsClient.js'
+import { getAuthorizedMediaUrl } from '../../utils/mediaUrl.js'
+import { formatNepalDateTime } from '../../utils/dateFormat.js'
 
 export default function AdminDashboard() {
   const [stats, setStats] = useState(null)
@@ -48,10 +50,7 @@ export default function AdminDashboard() {
   }, [fetchStats])
 
   function formatDate(dateStr) {
-    if (!dateStr) return '—'
-    const d = new Date(dateStr)
-    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) +
-      ' ' + d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+    return formatNepalDateTime(dateStr)
   }
 
   function renderOrderRow(o) {
@@ -67,25 +66,27 @@ export default function AdminDashboard() {
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 10,
           cursor: 'pointer',
           transition: 'all 0.2s ease',
         }}
         onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--primary-cyan)'; e.currentTarget.style.background = 'rgba(0,224,255,0.04)' }}
         onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--border-color)'; e.currentTarget.style.background = 'rgba(255,255,255,0.03)' }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0, flex: '1 1 200px' }}>
           <img
             src={getGameLogo({ name: o.game_name })}
             alt={o.game_name}
             style={{ width: 42, height: 42, borderRadius: 'var(--radius-sm)', objectFit: 'cover', flexShrink: 0 }}
             onError={e => { e.target.style.display = 'none' }}
           />
-          <div>
-            <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{o.game_name}</div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: 2 }}>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontWeight: 700, fontSize: '0.92rem', wordBreak: 'break-word' }}>{o.game_name}</div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: 2, wordBreak: 'break-word' }}>
               {o.package_name} • <span style={{ fontFamily: 'monospace', color: 'var(--primary-cyan)' }}>#{o.id}</span>
             </div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: 2 }}>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', marginTop: 2, wordBreak: 'break-word' }}>
               Player: <span style={{ fontFamily: 'monospace' }}>{o.player_id}</span>
               {o.server_id && <span> • Zone: {o.server_id}</span>}
               {o.user_name && <span> • 👤 {o.user_name}</span>}
@@ -94,7 +95,7 @@ export default function AdminDashboard() {
         </div>
         <div style={{ textAlign: 'right', flexShrink: 0 }}>
           <div style={{ fontWeight: 800, color: 'var(--accent-gold)', fontFamily: 'var(--font-heading)', fontSize: '1rem' }}>Rs. {o.price}</div>
-          <span className={`status-badge status-${o.status}`} style={{ marginTop: 4 }}>{o.status}</span>
+          <span className={`status-badge status-${o.status}`} style={{ marginTop: 4 }}>{o.status === 'on_hold' ? 'On Hold' : o.status}</span>
           <div style={{ fontSize: '0.68rem', color: 'var(--text-dim)', marginTop: 4 }}>
             {formatDate(o.created_at)}
           </div>
@@ -168,8 +169,8 @@ export default function AdminDashboard() {
       {/* ===== Order Detail Popup Modal ===== */}
       {selectedOrder && (
         <div className="modal-overlay active" onClick={e => e.target === e.currentTarget && setSelectedOrder(null)}>
-          <div className="modal-box" style={{ maxWidth: 520 }}>
-            <button className="modal-close" onClick={() => setSelectedOrder(null)}>&times;</button>
+          <div className="modal-box" role="dialog" aria-modal="true" style={{ maxWidth: 520 }}>
+            <button type="button" className="modal-close" aria-label="Close modal" onClick={() => setSelectedOrder(null)}>&times;</button>
 
             {/* Header */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 22 }}>
@@ -183,13 +184,13 @@ export default function AdminDashboard() {
                   Order <span style={{ color: 'var(--primary-cyan)' }}>#{selectedOrder.id}</span>
                 </h3>
                 <span className={`status-badge status-${selectedOrder.status}`} style={{ marginTop: 4 }}>
-                  {selectedOrder.status?.toUpperCase()}
+                  {selectedOrder.status === 'on_hold' ? 'On Hold' : selectedOrder.status?.toUpperCase()}
                 </span>
               </div>
             </div>
 
             {/* Detail Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 18 }}>
+            <div className="detail-grid-2" style={{ gap: 12, marginBottom: 18 }}>
               {[
                 { label: '🎮 Game', value: selectedOrder.game_name },
                 { label: '📦 Package', value: selectedOrder.package_name },
@@ -204,7 +205,8 @@ export default function AdminDashboard() {
                   background: 'rgba(255,255,255,0.03)',
                   border: '1px solid var(--border-color)',
                   borderRadius: 'var(--radius-sm)',
-                  padding: '12px 14px'
+                  padding: '12px 14px',
+                  minWidth: 0
                 }}>
                   <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase', marginBottom: 5 }}>
                     {item.label}
@@ -230,7 +232,7 @@ export default function AdminDashboard() {
                 <div style={{
                   background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)',
                   borderRadius: 'var(--radius-sm)', padding: '12px 14px',
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8
                 }}>
                   <div>
                     <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>{selectedOrder.user_name || '—'}</div>
@@ -250,7 +252,7 @@ export default function AdminDashboard() {
                 <div style={{
                   background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)',
                   borderRadius: 'var(--radius-sm)', padding: '12px 14px',
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center'
+                  display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8
                 }}>
                   <span className={`status-badge status-${selectedOrder.payment_verified === 'verified' ? 'completed' : selectedOrder.payment_verified === 'rejected' ? 'cancelled' : 'pending'}`}>
                     {selectedOrder.payment_verified === 'verified' ? '✅ Verified' : selectedOrder.payment_verified === 'rejected' ? '❌ Rejected' : '⏳ Unverified'}
@@ -267,7 +269,7 @@ export default function AdminDashboard() {
               <div style={{ marginBottom: 18 }}>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', fontWeight: 700, textTransform: 'uppercase', marginBottom: 8 }}>🖼️ Payment Proof</div>
                 <img
-                  src={selectedOrder.screenshot_path}
+                  src={getAuthorizedMediaUrl(selectedOrder.screenshot_path, true)}
                   alt="Payment Proof"
                   style={{
                     maxWidth: '100%', maxHeight: 300, borderRadius: 'var(--radius-sm)',
@@ -294,7 +296,7 @@ export default function AdminDashboard() {
             {/* Timestamps */}
             <div style={{
               borderTop: '1px solid var(--border-color)', paddingTop: 12, marginTop: 10,
-              display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem', color: 'var(--text-dim)'
+              display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, fontSize: '0.72rem', color: 'var(--text-dim)'
             }}>
               <span>Created: {formatDate(selectedOrder.created_at)}</span>
               {selectedOrder.updated_at && <span>Updated: {formatDate(selectedOrder.updated_at)}</span>}

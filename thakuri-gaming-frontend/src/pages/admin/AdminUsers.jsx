@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useToast } from '../../context/ToastContext.jsx'
+import { formatNepalDate } from '../../utils/dateFormat.js'
 
 export default function AdminUsers() {
   const [users, setUsers] = useState([])
@@ -84,7 +85,7 @@ export default function AdminUsers() {
                     <td style={{ color: 'var(--accent-gold)', fontWeight: 700 }}>Rs. {u.wallet_balance || 0}</td>
                     <td><span className={`status-badge ${u.status === 'active' ? 'status-completed' : 'status-cancelled'}`}>{u.status}</span></td>
                     <td style={{ color: 'var(--text-dim)', fontSize: '0.8rem' }}>
-                      {u.created_at ? new Date(u.created_at).toLocaleDateString() : '—'}
+                      {formatNepalDate(u.created_at)}
                     </td>
                     <td>
                       <div style={{ display: 'flex', gap: 5 }}>

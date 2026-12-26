@@ -148,6 +148,10 @@ function resolveFailureOrderStatus(order, errMsg, rawPayload = null) {
     return 'failed';
 }
 
+function isVercelPreviewEnv() {
+    return String(process.env.VERCEL_ENV || '').trim().toLowerCase() === 'preview';
+}
+
 class SupplierService {
     /**
      * Read Matrix Gaming Store Reseller API configuration from backend environment variables.
@@ -159,9 +163,10 @@ class SupplierService {
         const legacyApiKey = (process.env.MATRIX_API_KEY || '').trim();
         const requestedMode = String(process.env.MATRIX_MODE || 'test').trim().toLowerCase();
         const allowLiveOrders = String(process.env.MATRIX_ALLOW_LIVE || 'false').trim().toLowerCase() === 'true';
+        const isVercelPreview = isVercelPreviewEnv();
 
-        // Strict separation: default to TEST key unless live mode is explicitly requested AND allowed
-        const useLive = requestedMode === 'live' && allowLiveOrders;
+        // Strict separation: default to TEST key unless live mode is explicitly requested AND allowed (never in Vercel Preview)
+        const useLive = !isVercelPreview && requestedMode === 'live' && allowLiveOrders;
         let apiKey = '';
         if (useLive) {
             apiKey = liveApiKey || (legacyApiKey && !legacyApiKey.startsWith('matrix_rsl_test_') ? legacyApiKey : '');
@@ -185,7 +190,8 @@ class SupplierService {
             mode: isTestKey ? 'test' : (isLiveKey ? 'live' : 'unconfigured'),
             isTestKey,
             isLiveKey,
-            allowLiveOrders,
+            isVercelPreview,
+            allowLiveOrders: !isVercelPreview && allowLiveOrders,
             autoDispatch: autoDispatchEnv
         };
     }
@@ -201,8 +207,12 @@ class SupplierService {
             configured: cfg.configured,
             mode: cfg.mode,
             read_only_live_connected: roLiveCfg.configured,
-            read_only_live_status: roLiveCfg.configured ? 'CONNECTED' : 'NOT CONFIGURED',
-            live_orders_status: cfg.allowLiveOrders ? 'ENABLED' : 'BLOCKED (MATRIX_ALLOW_LIVE=false)',
+            read_only_live_status: cfg.isVercelPreview
+                ? 'BLOCKED (VERCEL_ENV=preview)'
+                : (roLiveCfg.configured ? 'CONNECTED' : 'NOT CONFIGURED'),
+            live_orders_status: cfg.isVercelPreview
+                ? 'BLOCKED (VERCEL_ENV=preview)'
+                : (cfg.allowLiveOrders ? 'ENABLED' : 'BLOCKED (MATRIX_ALLOW_LIVE=false)'),
             auto_dispatch_status: cfg.autoDispatch ? 'ON' : 'OFF',
             webhook_status: cfg.webhookSecret ? 'CONFIGURED' : 'NOT CONFIGURED',
             has_test_key: cfg.hasTestKey,
@@ -267,18 +277,24 @@ class SupplierService {
         const requestedMode = String(process.env.MATRIX_MODE || 'test').trim().toLowerCase();
         const liveApiKey = (process.env.MATRIX_LIVE_API_KEY || '').trim();
         const isTestKey = liveApiKey.startsWith('matrix_rsl_test_');
-        const configured = requestedMode === 'live' && Boolean(liveApiKey) && !isTestKey;
+        const isVercelPreview = isVercelPreviewEnv();
+        const configured = !isVercelPreview && requestedMode === 'live' && Boolean(liveApiKey) && !isTestKey;
 
         return {
             configured,
             apiKey: configured ? liveApiKey : '',
             baseUrl: normalizeBaseUrl(process.env.MATRIX_BASE_URL),
             mode: configured ? 'live' : 'unconfigured',
-            readOnly: true
+            readOnly: true,
+            blockedReason: isVercelPreview ? 'VERCEL_ENV=preview' : null
         };
     }
 
     async _matrixReadOnlyGet(endpoint) {
+        if (isVercelPreviewEnv()) {
+            throw new Error('Read-only live client is blocked in Vercel Preview environment.');
+        }
+
         const requestedMode = String(process.env.MATRIX_MODE || 'test').trim().toLowerCase();
         if (requestedMode !== 'live') {
             throw new Error('Read-only live client is only enabled when MATRIX_MODE=live.');
@@ -302,6 +318,14 @@ class SupplierService {
     async _readOnlyGet(endpoint) {
         const requestedMode = String(process.env.MATRIX_MODE || 'test').trim().toLowerCase();
         if (requestedMode === 'live') {
+            if (isVercelPreviewEnv()) {
+                return {
+                    configured: false,
+                    mode: 'unconfigured',
+                    code: 'PREVIEW_LIVE_BLOCKED',
+                    error: 'Read-only live Matrix API access is blocked in Vercel Preview environment.'
+                };
+            }
             const roCfg = this.getReadOnlyLiveConfig();
             if (!roCfg.configured) {
                 return { configured: false, mode: 'unconfigured', error: 'MATRIX_LIVE_API_KEY is missing or invalid for read-only live mode.' };
@@ -554,6 +578,14 @@ class SupplierService {
         }
 
         const cfg = this.getMatrixConfig();
+        if (isVercelPreviewEnv() && (cfg.isLiveKey || String(process.env.MATRIX_MODE || 'test').trim().toLowerCase() === 'live')) {
+            return {
+                success: false,
+                code: 'PREVIEW_LIVE_BLOCKED',
+                message: 'Live Matrix API orders are strictly blocked in Vercel Preview environment.'
+            };
+        }
+
         if (!cfg.configured) {
             return {
                 success: false,
@@ -1271,6 +1303,9 @@ class SupplierService {
 
     async _matrixRequest(method, path, body = null, extraHeaders = {}) {
         const cfg = this.getMatrixConfig();
+        if (isVercelPreviewEnv() && cfg.isLiveKey) {
+            throw new Error('Live Matrix API requests are blocked in Vercel Preview environment.');
+        }
         const url = new URL(`${cfg.baseUrl}${path}`);
         const payload = body !== null ? JSON.stringify(body) : null;
 

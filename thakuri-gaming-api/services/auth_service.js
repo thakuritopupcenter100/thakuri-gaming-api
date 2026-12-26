@@ -7,9 +7,26 @@ const INSECURE_DEFAULT_SECRETS = new Set([
     'secret'
 ]);
 
+const JWT_ISSUER = 'thakuri-topup-api';
+
+function resolveRuntimeEnv() {
+    const vercelEnv = String(process.env.VERCEL_ENV || '').trim().toLowerCase();
+    if (vercelEnv === 'production' || vercelEnv === 'preview' || vercelEnv === 'development') {
+        return vercelEnv;
+    }
+    return String(process.env.NODE_ENV || '').trim().toLowerCase() === 'production'
+        ? 'production'
+        : 'development';
+}
+
+function resolveJwtAudience(env = resolveRuntimeEnv()) {
+    return `thakuri-topup-${env}`;
+}
+
 function resolveJwtSecret() {
     const raw = (process.env.JWT_SECRET || '').trim();
-    const isProd = process.env.NODE_ENV === 'production';
+    const runtimeEnv = resolveRuntimeEnv();
+    const isStrictEnv = runtimeEnv === 'production' || runtimeEnv === 'preview';
 
     if (!raw) {
         throw new Error(
@@ -17,10 +34,10 @@ function resolveJwtSecret() {
         );
     }
 
-    if (isProd) {
+    if (isStrictEnv) {
         if (raw.length < 32 || INSECURE_DEFAULT_SECRETS.has(raw)) {
             throw new Error(
-                'FATAL SECURITY ERROR: JWT_SECRET must be set to a unique random string of at least 32 characters in production.'
+                `FATAL SECURITY ERROR: JWT_SECRET must be set to a unique random string of at least 32 characters in ${runtimeEnv}.`
             );
         }
         return raw;
@@ -56,9 +73,13 @@ function generateToken(payload, expiresInSeconds = 7 * 24 * 3600) {
     const header = { alg: 'HS256', typ: 'JWT' };
     const issuedAt = Math.floor(Date.now() / 1000);
     const exp = issuedAt + expiresInSeconds;
+    const env = resolveRuntimeEnv();
 
     const fullPayload = {
         ...payload,
+        env,
+        iss: JWT_ISSUER,
+        aud: resolveJwtAudience(env),
         iat: issuedAt,
         exp
     };
@@ -103,9 +124,35 @@ function verifyToken(token) {
     try {
         const payload = JSON.parse(base64UrlDecode(encodedPayload));
         const now = Math.floor(Date.now() / 1000);
-        if (payload.exp && payload.exp < now) {
-            return null; // Expired
+        if (payload.exp !== undefined) {
+            if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp < now) {
+                return null; // Expired or malformed exp
+            }
+        } else if (resolveRuntimeEnv() !== 'production') {
+            return null; // Require exp in preview/development
         }
+
+        const currentEnv = resolveRuntimeEnv();
+        const expectedAud = resolveJwtAudience(currentEnv);
+        const hasAnyIsolationClaim =
+            payload.env !== undefined ||
+            payload.iss !== undefined ||
+            payload.aud !== undefined;
+
+        if (hasAnyIsolationClaim) {
+            // If any isolation claim is present, all three must strictly match current runtime
+            if (payload.env !== currentEnv || payload.iss !== JWT_ISSUER || payload.aud !== expectedAud) {
+                return null;
+            }
+        } else {
+            // Strict fail-closed in preview/development (and opt-in strict mode in production via JWT_REQUIRE_CLAIMS=true).
+            // Preserves compatibility for existing legacy production sessions issued before env/iss/aud claims existed.
+            const requireClaimsInProd = String(process.env.JWT_REQUIRE_CLAIMS || 'false').trim().toLowerCase() === 'true';
+            if (currentEnv !== 'production' || requireClaimsInProd) {
+                return null;
+            }
+        }
+
         return payload;
     } catch (e) {
         return null;
