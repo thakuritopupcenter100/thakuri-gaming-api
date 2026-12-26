@@ -1,22 +1,34 @@
-﻿export default function Footer() {
+﻿import { mergeSiteDesign, getLogoBorderRadius } from '../utils/siteDesign.js'
+
+export default function Footer({ siteDesign, siteInfo }) {
+  const d = mergeSiteDesign(siteDesign)
+  const logoRadius = getLogoBorderRadius(d.logo_radius)
+  const whatsapp = siteInfo?.whatsapp || '9717877741'
+  const facebook = siteInfo?.facebook || 'THAKURITOPUPCENTER100'
+  const tiktok = siteInfo?.tiktok || 'THAKURITOPUPCENTER100'
+
   function openTopup(slug) {
     window.dispatchEvent(new CustomEvent('openTopup', { detail: { slug } }))
   }
 
   return (
-    <footer className="site-footer">
+    <footer className="site-footer" style={{ background: d.footer_bg_color }}>
       <div className="container">
         <div className="footer-grid">
           <div className="footer-col">
-            <img src="/assets/logo.svg" alt="Logo" style={{ height: 44, marginBottom: 15 }} onError={e => e.target.style.display='none'} />
-            <p>
-              THAKURI TOPUP CENTER100 - नेपालको अधिकारिक र सबैभन्दा विश्वसनीय गेमिङ टप-अप प्लेटफर्म।
-              हामी Free Fire, PUBG, MLBB, Roblox तथा Clash of Clans मा छिटो र १००% सुरक्षित टप-अप प्रदान गर्दछौं।
+            <img
+              src={d.logo_url || '/assets/logo.svg'}
+              alt="Logo"
+              style={{ height: Math.max(36, d.logo_height), marginBottom: 15, borderRadius: logoRadius, objectFit: 'contain' }}
+              onError={e => { e.currentTarget.src = '/assets/logo.svg' }}
+            />
+            <p style={{ color: d.muted_text_color }}>
+              {d.footer_desc}
             </p>
             <div className="footer-social-links">
-              <a href="https://wa.me/9779717877741" target="_blank" rel="noreferrer" className="social-icon-btn" title="WhatsApp">💬</a>
-              <a href="https://facebook.com/THAKURITOPUPCENTER100" target="_blank" rel="noreferrer" className="social-icon-btn" title="Facebook">🔘</a>
-              <a href="https://tiktok.com/@THAKURITOPUPCENTER100" target="_blank" rel="noreferrer" className="social-icon-btn" title="TikTok">🎵</a>
+              <a href={`https://wa.me/977${whatsapp.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" className="social-icon-btn" title="WhatsApp">💬</a>
+              <a href={`https://facebook.com/${facebook}`} target="_blank" rel="noreferrer" className="social-icon-btn" title="Facebook">🔘</a>
+              <a href={`https://tiktok.com/@${tiktok}`} target="_blank" rel="noreferrer" className="social-icon-btn" title="TikTok">🎵</a>
             </div>
           </div>
 
@@ -51,8 +63,18 @@
         </div>
 
         <div className="footer-bottom">
-          <div>© 2026 THAKURI TOPUP CENTER100. All Rights Reserved.</div>
-          <div>Designed for High-Volume Gaming Top-Up Platform Nepal</div>
+          <div>{d.footer_copyright}</div>
+          <div>
+            This site is powered by{' '}
+            <a
+              href="https://matrixgamingstore.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: 'var(--primary-cyan)', textDecoration: 'underline' }}
+            >
+              matrixgamingstore.com
+            </a>
+          </div>
         </div>
       </div>
     </footer>

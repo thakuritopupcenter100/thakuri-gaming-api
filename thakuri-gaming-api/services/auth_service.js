@@ -146,8 +146,39 @@ function optionalAuthMiddleware(req, res, next) {
 // Admin only Middleware
 function adminMiddleware(req, res, next) {
     authMiddleware(req, res, () => {
-        if (!req.user || req.user.role !== 'admin') {
+        if (!req.user || (req.user.role !== 'admin' && req.user.role !== 'owner')) {
             return res.status(403).json({ success: false, error: 'Access denied. Administrator privileges required.' });
+        }
+        next();
+    });
+}
+
+function isAuthorizedOwner(req) {
+    if (req.user && (req.user.role === 'owner' || req.user.is_owner === true)) {
+        return true;
+    }
+    const ownerEmails = (process.env.OWNER_EMAILS || '')
+        .split(',')
+        .map(e => e.trim().toLowerCase())
+        .filter(Boolean);
+    if (req.user?.email && ownerEmails.includes(String(req.user.email).toLowerCase())) {
+        return true;
+    }
+    const ownerHeader = req.headers && (req.headers['x-owner-token'] || req.headers['X-Owner-Token']);
+    if (ownerHeader && typeof ownerHeader === 'string') {
+        const decodedOwner = verifyToken(ownerHeader.trim());
+        if (decodedOwner && decodedOwner.role === 'owner') {
+            req.ownerUser = decodedOwner;
+            return true;
+        }
+    }
+    return false;
+}
+
+function ownerMiddleware(req, res, next) {
+    authMiddleware(req, res, () => {
+        if (!isAuthorizedOwner(req)) {
+            return res.status(403).json({ success: false, error: 'Owner authorization required.' });
         }
         next();
     });
@@ -158,5 +189,7 @@ module.exports = {
     verifyToken,
     authMiddleware,
     optionalAuthMiddleware,
-    adminMiddleware
+    adminMiddleware,
+    isAuthorizedOwner,
+    ownerMiddleware
 };

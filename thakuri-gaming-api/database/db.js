@@ -15,7 +15,9 @@ const {
     SiteSettings,
     Media,
     WebhookEvent,
-    DistributedLock
+    DistributedLock,
+    PasswordAccessRequest,
+    PasswordAccessAudit
 } = require('./models');
 
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/thakuri_gaming';
@@ -502,6 +504,8 @@ module.exports = {
     Media,
     WebhookEvent,
     DistributedLock,
+    PasswordAccessRequest,
+    PasswordAccessAudit,
     hashPassword,
     verifyPassword,
     mongoose

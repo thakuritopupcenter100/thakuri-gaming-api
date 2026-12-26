@@ -14,6 +14,10 @@ const gamesRoutes = require('./routes/games');
 const ordersRoutes = require('./routes/orders');
 const paymentRoutes = require('./routes/payment');
 const adminRoutes = require('./routes/admin');
+const mediaRoutes = require('./routes/media');
+const webhookRoutes = require('./routes/webhooks');
+const cronRoutes = require('./routes/cron');
+const { mergeAndSanitizeSiteDesign } = require('./utils/siteDesign');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -38,6 +42,11 @@ const envOrigins = (process.env.FRONTEND_URL || '')
     .map(origin => origin.trim())
     .filter(Boolean);
 
+const vercelOrigins = [
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '',
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '',
+].filter(Boolean);
+
 const allowedOrigins = [
     'https://thakuritopupcenter100.com',
     'https://www.thakuritopupcenter100.com',
@@ -48,6 +57,7 @@ const allowedOrigins = [
     'http://127.0.0.1:3001',
     'http://127.0.0.1:5173',
     ...envOrigins,
+    ...vercelOrigins,
 ];
 
 const corsOptions = {
@@ -65,15 +75,23 @@ const corsOptions = {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Website-Editor-Token', 'X-Owner-Token'],
 };
 
 app.use(cors(corsOptions));
-app.use(express.json());
+app.use(express.json({
+    verify: (req, res, buf) => {
+        if (buf && buf.length) {
+            req.rawBody = buf.toString('utf8');
+        }
+    }
+}));
 app.use(express.urlencoded({ extended: true }));
 
-// Ensure upload & asset directories exist
-const uploadsDir = path.join(__dirname, 'uploads');
+// Ensure upload & asset directories exist (use /tmp/uploads on Vercel serverless)
+const uploadsDir = process.env.VERCEL
+    ? path.join('/tmp', 'uploads')
+    : path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
 }
@@ -82,12 +100,25 @@ if (!fs.existsSync(uploadsDir)) {
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/uploads', express.static(uploadsDir));
 
+// Ensure MongoDB connection on serverless invocations
+app.use('/api', async (req, res, next) => {
+    try {
+        await connectDB();
+    } catch (err) {
+        console.warn('[DB Middleware] Connection warning:', err.message);
+    }
+    next();
+});
+
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/games', gamesRoutes);
 app.use('/api/orders', ordersRoutes);
 app.use('/api/payment', paymentRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/media', mediaRoutes);
+app.use('/api/webhooks', webhookRoutes);
+app.use('/api/cron', cronRoutes);
 
 // Health Check Endpoint (verifies server & MongoDB connection without exposing credentials)
 app.get('/api/health', (req, res) => {
@@ -103,6 +134,7 @@ app.get('/api/health', (req, res) => {
 app.get('/api/info', async (req, res) => {
     try {
         const settings = await SiteSettings.findOne({ id: 1 }).lean();
+        res.setHeader('Cache-Control', 'no-store');
         res.json({
             success: true,
             site_name: settings ? settings.site_name : 'THAKURI TOPUP CENTER100',
@@ -110,13 +142,19 @@ app.get('/api/info', async (req, res) => {
             whatsapp: settings ? settings.whatsapp : '9717877741',
             facebook: settings ? settings.facebook : 'THAKURITOPUPCENTER100',
             tiktok: settings ? settings.tiktok : 'THAKURITOPUPCENTER100',
-            announcement: settings ? settings.announcement : 'Welcome to THAKURI TOPUP CENTER100!'
+            announcement: settings ? settings.announcement : 'Welcome to THAKURI TOPUP CENTER100!',
+            orders_paused: Boolean(settings && Number(settings.orders_paused) === 1),
+            paused_at: settings?.paused_at || null,
+            website_design: mergeAndSanitizeSiteDesign(settings?.website_design),
+            website_design_updated_at: settings?.website_design_updated_at || null
         });
     } catch (e) {
         res.json({
             success: true,
             site_name: 'THAKURI TOPUP CENTER100',
-            whatsapp: '9717877741'
+            whatsapp: '9717877741',
+            orders_paused: false,
+            website_design: mergeAndSanitizeSiteDesign(null)
         });
     }
 });
@@ -143,25 +181,29 @@ app.use((err, req, res, next) => {
     });
 });
 
-const server = http.createServer(app);
-initWebSocket(server);
+if (!process.env.VERCEL) {
+    const server = http.createServer(app);
+    initWebSocket(server);
 
-// Connect to MongoDB and then start server
-connectDB()
-    .then(() => {
-        server.listen(PORT, () => {
-            console.log(`=======================================================`);
-            console.log(`🎮 THAKURI TOPUP CENTER100 (MongoDB Engine) ON PORT ${PORT}`);
-            console.log(`🌐 Website: http://localhost:${PORT}`);
-            console.log(`🛡️ Admin:   http://localhost:${PORT}/admin`);
-            console.log(`=======================================================`);
+    // Connect to MongoDB and then start server
+    connectDB()
+        .then(() => {
+            server.listen(PORT, () => {
+                console.log(`=======================================================`);
+                console.log(`🎮 THAKURI TOPUP CENTER100 (MongoDB Engine) ON PORT ${PORT}`);
+                console.log(`🌐 Website: http://localhost:${PORT}`);
+                console.log(`🛡️ Admin:   http://localhost:${PORT}/admin`);
+                console.log(`=======================================================`);
+            });
+        })
+        .catch((err) => {
+            console.warn(`[Warning] MongoDB not connected: ${err.message}`);
+            console.log(`Starting server in offline/setup mode on port ${PORT}...`);
+            server.listen(PORT, () => {
+                console.log(`Website: http://localhost:${PORT}`);
+                console.log(`Please configure MONGODB_URI in .env file to enable full database operations.`);
+            });
         });
-    })
-    .catch((err) => {
-        console.warn(`[Warning] MongoDB not connected: ${err.message}`);
-        console.log(`Starting server in offline/setup mode on port ${PORT}...`);
-        server.listen(PORT, () => {
-            console.log(`Website: http://localhost:${PORT}`);
-            console.log(`Please configure MONGODB_URI in .env file to enable full database operations.`);
-        });
-    });
+}
+
+module.exports = app;

@@ -12,13 +12,17 @@ const {
     PaymentAccount,
     SupplierSettings,
     SiteSettings,
+    Media,
+    PasswordAccessRequest,
+    PasswordAccessAudit,
     getNextSequence
 } = require('../database/db');
-const { adminMiddleware, generateToken } = require('../services/auth_service');
+const { adminMiddleware, isAuthorizedOwner, ownerMiddleware, generateToken, verifyToken } = require('../services/auth_service');
 const supplierService = require('../services/supplier_service');
 const { broadcastOrderUpdate, broadcastOrderMessage, saveAndBroadcastOrderMessage } = require('../services/ws_service');
 const { ALLOWED_PAYMENT_METHODS, normalizeTransactionCode } = require('../services/payment_verification_service');
 const { sortGamePackages } = require('../utils/packageSort');
+const { DEFAULT_SITE_DESIGN, mergeAndSanitizeSiteDesign } = require('../utils/siteDesign');
 
 // In-memory rate limiter for Admin PIN login attempts
 const pinLoginAttempts = new Map();
@@ -107,6 +111,7 @@ router.use(adminMiddleware);
 // 1. Dashboard Overview Stats
 router.get('/stats', async (req, res) => {
     try {
+        res.set('Cache-Control', 'no-store');
         const totalOrders = await Order.countDocuments();
         const pendingOrders = await Order.countDocuments({ status: 'pending' });
         const completedOrders = await Order.countDocuments({ status: 'completed' });
@@ -126,6 +131,7 @@ router.get('/stats', async (req, res) => {
         const totalGames = await Game.countDocuments();
 
         const supplier = await supplierService.getSettings();
+        const siteSettings = await SiteSettings.findOne({ id: 1 }).lean();
         const recentOrders = await Order.find().sort({ created_at: -1 }).limit(5).lean();
 
         res.json({
@@ -140,7 +146,9 @@ router.get('/stats', async (req, res) => {
                 totalGames,
                 supplierBalance: supplier ? supplier.balance : 0,
                 autoDispatch: supplier ? !!supplier.auto_dispatch : false,
-                supplierProvider: supplier ? supplier.provider_name : 'SmileOne'
+                supplierProvider: supplier ? supplier.provider_name : 'SmileOne',
+                ordersPaused: Boolean(siteSettings && Number(siteSettings.orders_paused) === 1),
+                pausedAt: siteSettings?.paused_at || null
             },
             recentOrders
         });
@@ -153,6 +161,7 @@ router.get('/stats', async (req, res) => {
 // 2. Orders Management
 router.get('/orders', async (req, res) => {
     try {
+        res.set('Cache-Control', 'no-store');
         const { status, game, search, user_id } = req.query;
         const query = {};
 
@@ -182,7 +191,15 @@ router.get('/orders', async (req, res) => {
         }
 
 
-        const orders = await Order.find(query).select('+account_password').sort({ created_at: -1 }).lean();
+        const rawOrders = await Order.find(query).select('+account_password').sort({ created_at: -1 }).lean();
+        const orders = rawOrders.map(o => {
+            const hasPassword = Boolean(o.account_password && String(o.account_password).length > 0);
+            const safeOrder = { ...o };
+            delete safeOrder.account_password;
+            safeOrder.has_account_password = hasPassword;
+            safeOrder.account_password_masked = hasPassword ? '••••••••••••' : null;
+            return safeOrder;
+        });
         res.json({ success: true, orders });
     } catch (err) {
         console.error('Admin orders error:', err);
@@ -338,10 +355,9 @@ router.put('/orders/:id/verify-payment', async (req, res) => {
             }
         }
 
-        if (action === 'verify' && !order.supplier_order_id) {
+        if (action === 'verify' && !order.supplier_order_id && order.status !== 'on_hold') {
             try {
-                const supplierSettings = await supplierService.getSettings();
-                if (supplierSettings && supplierSettings.auto_dispatch === 1) {
+                if (await supplierService.isAutoDispatchEnabled()) {
                     await supplierService.dispatchOrder(order);
                 }
             } catch (dispatchErr) {
@@ -368,10 +384,10 @@ router.put('/orders/:id/verify-payment', async (req, res) => {
 // Update Order Status (Pending -> Processing -> Completed / Cancelled)
 router.put('/orders/:id/status', async (req, res) => {
     try {
-        const { status, admin_notes } = req.body;
+        const { status, admin_notes, manual_topup_confirmed } = req.body;
         const orderId = req.params.id;
 
-        const validStatuses = ['pending', 'processing', 'completed', 'failed', 'cancelled'];
+        const validStatuses = ['pending', 'processing', 'on_hold', 'completed', 'failed', 'cancelled'];
         if (!validStatuses.includes(status)) {
             return res.status(400).json({ success: false, error: 'Invalid status value.' });
         }
@@ -381,17 +397,40 @@ router.put('/orders/:id/status', async (req, res) => {
             return res.status(404).json({ success: false, error: 'Order not found.' });
         }
 
+        if (status === 'on_hold') {
+            const holdCheck = supplierService.canHoldOrder(existingOrder);
+            if (!holdCheck.allowed) {
+                return res.status(400).json({
+                    success: false,
+                    error: holdCheck.reason
+                });
+            }
+        }
+
         if (status === 'completed') {
+            if (existingOrder.status === 'on_hold') {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Order is On Hold. Move it to Processing and complete manual top-up before marking Completed.'
+                });
+            }
             if (existingOrder.payment_verified !== 'verified') {
                 return res.status(400).json({
                     success: false,
                     error: 'Cannot mark order as completed before payment is verified. Please confirm money received first.'
                 });
             }
-            if (existingOrder.supplier_status !== 'SUCCESS') {
+            if (existingOrder.supplier_order_id && existingOrder.supplier_status !== 'SUCCESS') {
                 return res.status(400).json({
                     success: false,
-                    error: 'Cannot mark order as completed before supplier top-up succeeds. Please dispatch to supplier first.'
+                    error: 'Cannot mark supplier-dispatched order as completed before supplier top-up succeeds.'
+                });
+            }
+            if (existingOrder.was_on_hold && manual_topup_confirmed !== true && !existingOrder.manual_topup_confirmed) {
+                return res.status(400).json({
+                    success: false,
+                    code: 'MANUAL_TOPUP_CONFIRMATION_REQUIRED',
+                    error: 'Manual top-up confirmation is required before marking a held order as Completed.'
                 });
             }
         }
@@ -400,18 +439,45 @@ router.put('/orders/:id/status', async (req, res) => {
             status,
             updated_at: new Date()
         };
+        if (status === 'on_hold') {
+            updateData.was_on_hold = true;
+            updateData.manual_topup_confirmed = false;
+            updateData.manual_topup_confirmed_at = null;
+            updateData.manual_topup_confirmed_by = null;
+        } else if (status === 'completed' && existingOrder.was_on_hold && manual_topup_confirmed === true) {
+            updateData.manual_topup_confirmed = true;
+            updateData.manual_topup_confirmed_at = new Date();
+            updateData.manual_topup_confirmed_by = req.user?.name || 'Admin';
+        }
         if (admin_notes !== undefined) {
             updateData.admin_notes = admin_notes;
         }
 
+        const filter = status === 'on_hold'
+            ? {
+                id: orderId,
+                status: { $nin: ['on_hold', 'completed', 'failed', 'cancelled'] },
+                $or: [
+                    { supplier_order_id: null },
+                    { supplier_order_id: '' },
+                    { supplier_order_id: { $exists: false } }
+                ]
+            }
+            : { id: orderId };
+
         const updated = await Order.findOneAndUpdate(
-            { id: orderId },
+            filter,
             { $set: updateData },
             { returnDocument: 'after' }
         ).lean();
 
         if (!updated) {
-            return res.status(404).json({ success: false, error: 'Order not found.' });
+            return res.status(409).json({
+                success: false,
+                error: status === 'on_hold'
+                    ? 'Order state changed concurrently and could not be placed On Hold.'
+                    : 'Order not found.'
+            });
         }
 
         broadcastOrderUpdate(updated);
@@ -473,6 +539,7 @@ router.post('/orders/:id/reply', async (req, res) => {
 // Delete Order
 router.delete('/orders/:id', async (req, res) => {
     try {
+        res.set('Cache-Control', 'no-store');
         const orderId = req.params.id;
         const deleted = await Order.findOneAndDelete({ id: orderId }).lean();
 
@@ -480,8 +547,16 @@ router.delete('/orders/:id', async (req, res) => {
             return res.status(404).json({ success: false, error: 'Order not found.' });
         }
 
-        if (deleted.screenshot_path && deleted.screenshot_path.startsWith('/uploads/')) {
-            const uploadsFile = path.join(__dirname, '..', 'uploads', path.basename(deleted.screenshot_path));
+        if (deleted.screenshot_path && deleted.screenshot_path.startsWith('/api/media/')) {
+            const mediaId = path.basename(deleted.screenshot_path);
+            await Media.deleteOne({ id: mediaId }).catch((err) => {
+                console.error('Failed to remove order media:', err);
+            });
+        } else if (deleted.screenshot_path && deleted.screenshot_path.startsWith('/uploads/')) {
+            const baseUploadsDir = process.env.VERCEL
+                ? path.join('/tmp', 'uploads')
+                : path.join(__dirname, '..', 'uploads');
+            const uploadsFile = path.join(baseUploadsDir, path.basename(deleted.screenshot_path));
             if (fs.existsSync(uploadsFile)) {
                 fs.unlink(uploadsFile, (err) => {
                     if (err) console.error('Failed to remove order screenshot:', err);
@@ -531,11 +606,39 @@ router.post('/orders/:id/dispatch-supplier', async (req, res) => {
     }
 });
 
+// Check Order Status from Matrix Supplier API
+router.post('/orders/:id/check-supplier-status', async (req, res) => {
+    try {
+        const orderId = req.params.id;
+        const order = await Order.findOne({ id: orderId });
+        if (!order) {
+            return res.status(404).json({ success: false, error: 'Order not found.' });
+        }
+
+        const result = await supplierService.checkOrderStatus(order);
+        if (result.success && result.order) {
+            broadcastOrderUpdate(result.order);
+        }
+
+        res.json({
+            success: result.success,
+            status: result.status,
+            message: result.message || `Supplier status: ${result.status || 'UNKNOWN'}`,
+            order: result.order || null
+        });
+    } catch (err) {
+        console.error('Check supplier status error:', err);
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
 // 3. Games Management (Add, Edit, Delete)
 router.get('/games', async (req, res) => {
     try {
         const games = await Game.find().sort({ sort_order: 1, id: 1 }).lean();
-        const packages = await Package.find().sort({ sort_order: 1, price: 1 }).lean();
+        const packages = await Package.find()
+            .select('-matrix_rate')
+            .sort({ sort_order: 1, price: 1 }).lean();
 
         const gamesWithPackages = games.map(g => ({
             ...g,
@@ -632,10 +735,31 @@ router.delete('/games/:id', async (req, res) => {
 // 4. Packages Management (Add, Edit, Delete)
 router.post('/packages', async (req, res) => {
     try {
-        const { game_id, name, amount, price, original_price, badge, supplier_sku, sort_order } = req.body;
+        const { game_id, name, amount, price, original_price, badge, supplier_sku, matrix_product_id, matrix_variant_id, matrix_player_fields, matrix_rate, sort_order } = req.body;
 
-        if (!game_id || !name || price === undefined) {
+        if (!game_id || !name || price === undefined || price === '') {
             return res.status(400).json({ success: false, error: 'Game, Package Name, and Price are required.' });
+        }
+
+        const parsedPrice = Number(price);
+        if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
+            return res.status(400).json({ success: false, error: 'Selling Price must be a valid non-negative number.' });
+        }
+
+        let parsedOriginalPrice = null;
+        if (original_price !== undefined && original_price !== null && String(original_price).trim() !== '') {
+            parsedOriginalPrice = Number(original_price);
+            if (!Number.isFinite(parsedOriginalPrice) || parsedOriginalPrice < 0) {
+                return res.status(400).json({ success: false, error: 'Original Price must be a valid non-negative number.' });
+            }
+        }
+
+        let parsedMatrixRate = null;
+        if (matrix_rate !== undefined && matrix_rate !== null && String(matrix_rate).trim() !== '') {
+            parsedMatrixRate = Number(matrix_rate);
+            if (!Number.isFinite(parsedMatrixRate) || parsedMatrixRate < 0) {
+                return res.status(400).json({ success: false, error: 'Matrix Rate must be a valid non-negative number.' });
+            }
         }
 
         const pkgId = await getNextSequence('package_id');
@@ -644,10 +768,14 @@ router.post('/packages', async (req, res) => {
             game_id: Number(game_id),
             name: name.trim(),
             amount: Number(amount) || 0,
-            price: Number(price),
-            original_price: original_price ? Number(original_price) : null,
+            price: parsedPrice,
+            original_price: parsedOriginalPrice,
             badge: badge || '',
             supplier_sku: supplier_sku || '',
+            matrix_product_id: matrix_product_id || '',
+            matrix_variant_id: matrix_variant_id || '',
+            matrix_player_fields: Array.isArray(matrix_player_fields) ? matrix_player_fields : [],
+            matrix_rate: parsedMatrixRate,
             sort_order: Number(sort_order) || 0,
             is_active: 1
         });
@@ -661,15 +789,47 @@ router.post('/packages', async (req, res) => {
 router.put('/packages/:id', async (req, res) => {
     try {
         const id = Number(req.params.id);
-        const { name, amount, price, original_price, badge, supplier_sku, is_active, sort_order } = req.body;
+        const { name, amount, price, original_price, badge, supplier_sku, matrix_product_id, matrix_variant_id, matrix_player_fields, matrix_rate, is_active, sort_order } = req.body;
 
         const updateData = {};
         if (name !== undefined) updateData.name = name;
         if (amount !== undefined) updateData.amount = Number(amount);
-        if (price !== undefined) updateData.price = Number(price);
-        if (original_price !== undefined) updateData.original_price = original_price ? Number(original_price) : null;
+        if (price !== undefined) {
+            const parsedPrice = Number(price);
+            if (price === '' || price === null || !Number.isFinite(parsedPrice) || parsedPrice < 0) {
+                return res.status(400).json({ success: false, error: 'Selling Price must be a valid non-negative number.' });
+            }
+            updateData.price = parsedPrice;
+        }
+        if (original_price !== undefined) {
+            if (original_price === '' || original_price === null || String(original_price).trim() === '') {
+                updateData.original_price = null;
+            } else {
+                const parsedOriginalPrice = Number(original_price);
+                if (!Number.isFinite(parsedOriginalPrice) || parsedOriginalPrice < 0) {
+                    return res.status(400).json({ success: false, error: 'Original Price must be a valid non-negative number.' });
+                }
+                updateData.original_price = parsedOriginalPrice;
+            }
+        }
         if (badge !== undefined) updateData.badge = badge;
         if (supplier_sku !== undefined) updateData.supplier_sku = supplier_sku;
+        if (matrix_product_id !== undefined) updateData.matrix_product_id = String(matrix_product_id || '').trim();
+        if (matrix_variant_id !== undefined) updateData.matrix_variant_id = String(matrix_variant_id || '').trim();
+        if (matrix_player_fields !== undefined) {
+            updateData.matrix_player_fields = Array.isArray(matrix_player_fields) ? matrix_player_fields : [];
+        }
+        if (matrix_rate !== undefined) {
+            if (matrix_rate === '' || matrix_rate === null || String(matrix_rate).trim() === '') {
+                updateData.matrix_rate = null;
+            } else {
+                const parsedMatrixRate = Number(matrix_rate);
+                if (!Number.isFinite(parsedMatrixRate) || parsedMatrixRate < 0) {
+                    return res.status(400).json({ success: false, error: 'Matrix Rate must be a valid non-negative number.' });
+                }
+                updateData.matrix_rate = parsedMatrixRate;
+            }
+        }
         if (is_active !== undefined) updateData.is_active = Number(is_active);
         if (sort_order !== undefined) updateData.sort_order = Number(sort_order);
 
@@ -678,6 +838,10 @@ router.put('/packages/:id', async (req, res) => {
             { $set: updateData },
             { returnDocument: 'after' }
         ).lean();
+
+        if (!updated) {
+            return res.status(404).json({ success: false, error: 'Package not found.' });
+        }
 
         res.json({ success: true, message: 'Package updated successfully!', package: updated });
     } catch (err) {
@@ -792,24 +956,11 @@ router.put('/users/:id/balance', async (req, res) => {
 });
 
 // 6. Payment Accounts Management
-const qrStorage = multer.diskStorage({
-    destination: function (req, file, cb) {
-        const qrDir = path.join(__dirname, '..', 'uploads', 'qr');
-        if (!fs.existsSync(qrDir)) {
-            fs.mkdirSync(qrDir, { recursive: true });
-        }
-        cb(null, qrDir);
-    },
-    filename: function (req, file, cb) {
-        const safeId = String(req.params.id || 'payment').replace(/[^a-z0-9_-]/gi, '');
-        const ext = path.extname(file.originalname).toLowerCase() || '.png';
-        cb(null, `qr-${safeId}-${Date.now()}${ext}`);
-    }
-});
+const qrStorage = multer.memoryStorage();
 
 const qrUpload = multer({
     storage: qrStorage,
-    limits: { fileSize: 5 * 1024 * 1024 },
+    limits: { fileSize: 4 * 1024 * 1024 },
     fileFilter: (req, file, cb) => {
         const allowed = /jpeg|jpg|png|webp|gif|svg/;
         const extOk = allowed.test(path.extname(file.originalname).toLowerCase());
@@ -837,7 +988,19 @@ router.post('/payment-accounts/:id/qr', qrUpload.single('qr'), async (req, res) 
             return res.status(400).json({ success: false, error: 'Please select a QR image file.' });
         }
 
-        const qrPath = `/uploads/qr/${req.file.filename}`;
+        const safeId = String(id || 'payment').replace(/[^a-z0-9_-]/gi, '');
+        const mediaId = `qr-${safeId}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+        await Media.create({
+            id: mediaId,
+            kind: 'payment_qr',
+            filename: req.file.originalname || `${mediaId}.png`,
+            mime_type: req.file.mimetype || 'image/png',
+            size: req.file.size || req.file.buffer.length,
+            data: req.file.buffer,
+            payment_account_id: id
+        });
+
+        const qrPath = `/api/media/${mediaId}`;
         const updated = await PaymentAccount.findOneAndUpdate(
             { id },
             {
@@ -883,11 +1046,89 @@ router.put('/payment-accounts/:id', async (req, res) => {
     }
 });
 
-// 7. Supplier API Settings & Live Balance Check
+// 7. Site & Supplier API Settings & Live Balance Check
+router.get('/settings', async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store');
+        let site = await SiteSettings.findOne({ id: 1 }).lean();
+        if (!site) {
+            site = await SiteSettings.create({ id: 1 });
+            site = site.toObject ? site.toObject() : site;
+        }
+        res.json({
+            success: true,
+            settings: {
+                site_name: site.site_name || 'THAKURI TOPUP CENTER100',
+                platform_name: site.site_name || 'THAKURI TOPUP CENTER100',
+                phone: site.phone || '9717877741',
+                whatsapp: site.whatsapp || '9717877741',
+                whatsapp_number: site.whatsapp || '9717877741',
+                facebook: site.facebook || '',
+                tiktok: site.tiktok || '',
+                announcement: site.announcement || ''
+            }
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, error: 'Failed to load settings.' });
+    }
+});
+
+router.put('/settings', async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store');
+        const body = req.body || {};
+        const updateData = {};
+        const nextSiteName = body.platform_name !== undefined ? body.platform_name : body.site_name;
+        const nextWhatsapp = body.whatsapp_number !== undefined ? body.whatsapp_number : body.whatsapp;
+
+        if (nextSiteName !== undefined) updateData.site_name = String(nextSiteName).trim().slice(0, 120);
+        if (nextWhatsapp !== undefined) updateData.whatsapp = String(nextWhatsapp).trim().slice(0, 40);
+        if (body.phone !== undefined) updateData.phone = String(body.phone).trim().slice(0, 40);
+        if (body.facebook !== undefined) updateData.facebook = String(body.facebook).trim().slice(0, 120);
+        if (body.tiktok !== undefined) updateData.tiktok = String(body.tiktok).trim().slice(0, 120);
+        if (body.announcement !== undefined) updateData.announcement = String(body.announcement).trim().slice(0, 500);
+
+        const updated = await SiteSettings.findOneAndUpdate(
+            { id: 1 },
+            { $set: updateData },
+            { returnDocument: 'after', upsert: true }
+        ).lean();
+
+        res.json({
+            success: true,
+            message: 'Settings saved!',
+            settings: {
+                site_name: updated.site_name,
+                platform_name: updated.site_name,
+                phone: updated.phone,
+                whatsapp: updated.whatsapp,
+                whatsapp_number: updated.whatsapp,
+                facebook: updated.facebook,
+                tiktok: updated.tiktok,
+                announcement: updated.announcement
+            }
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, error: 'Failed to save settings.' });
+    }
+});
+
+function sanitizeSupplierSettings(settings) {
+    if (!settings) return null;
+    const safe = { ...settings };
+    delete safe.api_key;
+    delete safe.secret_key;
+    delete safe.merchant_id;
+    delete safe.supplier_api_key;
+    return safe;
+}
+
 router.get('/supplier-settings', async (req, res) => {
     try {
+        res.setHeader('Cache-Control', 'no-store');
         const settings = await supplierService.getSettings();
-        res.json({ success: true, settings });
+        const matrix = supplierService.getPublicMatrixStatus();
+        res.json({ success: true, settings: sanitizeSupplierSettings(settings), matrix });
     } catch (err) {
         res.status(500).json({ success: false, error: err.message });
     }
@@ -895,8 +1136,10 @@ router.get('/supplier-settings', async (req, res) => {
 
 router.put('/supplier-settings', async (req, res) => {
     try {
+        res.setHeader('Cache-Control', 'no-store');
         const updated = await supplierService.updateSettings(req.body);
-        res.json({ success: true, message: 'Supplier API settings saved!', settings: updated });
+        const matrix = supplierService.getPublicMatrixStatus();
+        res.json({ success: true, message: 'Supplier API settings saved!', settings: sanitizeSupplierSettings(updated), matrix });
     } catch (err) {
         res.status(500).json({ success: false, error: err.message });
     }
@@ -904,11 +1147,280 @@ router.put('/supplier-settings', async (req, res) => {
 
 router.get('/supplier-balance', async (req, res) => {
     try {
+        res.setHeader('Cache-Control', 'no-store');
         const balanceData = await supplierService.checkBalance();
         res.json(balanceData);
     } catch (err) {
         res.status(500).json({ success: false, error: err.message });
     }
+});
+
+router.get('/supplier-products', async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store');
+        const catalog = await supplierService.listProducts();
+        res.json(catalog);
+    } catch (err) {
+        res.status(500).json({ success: false, error: err.message });
+    }
+});
+
+// 1b. Global Service Pause Control (Admin Only — preserves each game's own is_active state)
+router.get('/service-status', async (req, res) => {
+    try {
+        const settings = await SiteSettings.findOne({ id: 1 }).lean();
+        res.json({
+            success: true,
+            orders_paused: Boolean(settings && Number(settings.orders_paused) === 1),
+            paused_at: settings?.paused_at || null,
+            paused_by: settings?.paused_by || null
+        });
+    } catch (err) {
+        res.status(500).json({ success: false, error: 'Failed to load service status.' });
+    }
+});
+
+router.post('/toggle-games-pause', async (req, res) => {
+    try {
+        const current = await SiteSettings.findOne({ id: 1 }).lean();
+        const currentlyPaused = Boolean(current && Number(current.orders_paused) === 1);
+        const requested = req.body && typeof req.body.paused === 'boolean'
+            ? req.body.paused
+            : !currentlyPaused;
+        const now = new Date();
+        const adminName = req.user?.name || 'Admin';
+
+        const updated = await SiteSettings.findOneAndUpdate(
+            { id: 1 },
+            {
+                $set: {
+                    orders_paused: requested ? 1 : 0,
+                    paused_at: requested ? now : null,
+                    paused_by: requested ? adminName : null
+                }
+            },
+            { returnDocument: 'after', upsert: true }
+        ).lean();
+
+        const isPaused = Boolean(updated && Number(updated.orders_paused) === 1);
+        res.json({
+            success: true,
+            orders_paused: isPaused,
+            paused_at: updated?.paused_at || null,
+            paused_by: updated?.paused_by || null,
+            message: isPaused
+                ? 'All games paused! New orders are now blocked.'
+                : 'All games resumed! Games are back to their previous state.'
+        });
+    } catch (err) {
+        console.error('Toggle games pause error:', err);
+        res.status(500).json({ success: false, error: 'Failed to update pause state.' });
+    }
+});
+
+// 1c. Website Editor (Admin Only — strictly updates SiteSettings.website_design only)
+const DEFAULT_WEBSITE_EDITOR_HASH = 'ba1acec7ac1bbf41b8bf4d5e7579c1bf:1d6c504d415b81bd0c490d98756a9936915e63d554691e04a16c2b17accc7d5ca4c33052a705ba480957c6c2ed71959093efdf65aa052089402504b2a1e66e9f';
+const editorUnlockAttempts = new Map();
+
+function verifyWebsiteEditorPassword(password) {
+    if (typeof password !== 'string' || password.length === 0) {
+        return false;
+    }
+    const envPlain = process.env.WEBSITE_EDITOR_PASSWORD;
+    if (typeof envPlain === 'string' && envPlain.length > 0) {
+        const a = Buffer.from(password, 'utf8');
+        const b = Buffer.from(envPlain, 'utf8');
+        return a.length === b.length && crypto.timingSafeEqual(a, b);
+    }
+    const configuredHash = process.env.WEBSITE_EDITOR_PASSWORD_HASH || DEFAULT_WEBSITE_EDITOR_HASH;
+    return verifyAdminPin(password, configuredHash);
+}
+
+function requireWebsiteEditorToken(req, res, next) {
+    const rawToken = req.headers['x-website-editor-token'];
+    const editorToken = typeof rawToken === 'string' ? rawToken.trim() : '';
+    const decoded = verifyToken(editorToken);
+    if (!decoded || decoded.role !== 'admin' || decoded.scope !== 'website_editor') {
+        return res.status(403).json({
+            success: false,
+            error: 'Website Editor password required',
+            code: 'EDITOR_LOCKED'
+        });
+    }
+    return next();
+}
+
+router.post('/website-editor/unlock', (req, res) => {
+    const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+    const now = Date.now();
+    const record = editorUnlockAttempts.get(clientIp);
+
+    if (record && record.lockedUntil > now) {
+        const retryAfterSec = Math.ceil((record.lockedUntil - now) / 1000);
+        return res.status(429).json({
+            success: false,
+            error: `Too many failed attempts. Try again in ${retryAfterSec}s.`
+        });
+    }
+
+    const { password } = req.body || {};
+    if (!verifyWebsiteEditorPassword(password)) {
+        const currentCount = record && record.lockedUntil <= now ? 0 : (record?.count || 0);
+        const nextCount = currentCount + 1;
+        const lockedUntil = nextCount >= PIN_MAX_ATTEMPTS ? now + PIN_LOCKOUT_MS : 0;
+        editorUnlockAttempts.set(clientIp, { count: nextCount, lockedUntil });
+        return res.status(401).json({
+            success: false,
+            error: 'Incorrect password'
+        });
+    }
+
+    editorUnlockAttempts.delete(clientIp);
+    const editorToken = generateToken({
+        id: req.user?.id || 0,
+        name: req.user?.name || 'Admin',
+        role: 'admin',
+        scope: 'website_editor'
+    }, 2 * 3600);
+
+    return res.json({
+        success: true,
+        editor_token: editorToken
+    });
+});
+
+const siteAssetUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 4 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        const allowedExt = /^\.(jpe?g|png|webp|gif)$/i;
+        const allowedMime = /^image\/(jpeg|jpg|png|webp|gif)$/i;
+        const extOk = allowedExt.test(path.extname(file.originalname || '').toLowerCase());
+        const mimeOk = allowedMime.test(file.mimetype || '');
+        if (extOk && mimeOk) return cb(null, true);
+        cb(new Error('Only JPG, PNG, WEBP, or GIF image files are allowed for website assets.'));
+    }
+});
+
+router.get('/website-editor', requireWebsiteEditorToken, async (req, res) => {
+    try {
+        const settings = await SiteSettings.findOne({ id: 1 })
+            .select('website_design website_design_updated_at website_design_updated_by')
+            .lean();
+        const design = mergeAndSanitizeSiteDesign(settings?.website_design);
+        return res.json({
+            success: true,
+            design,
+            defaults: DEFAULT_SITE_DESIGN,
+            updated_at: settings?.website_design_updated_at || null,
+            updated_by: settings?.website_design_updated_by || null
+        });
+    } catch (err) {
+        console.error('Website editor load error:', err);
+        return res.status(500).json({ success: false, error: 'Failed to load website editor settings.' });
+    }
+});
+
+router.put('/website-editor', requireWebsiteEditorToken, async (req, res) => {
+    try {
+        const payload = req.body && typeof req.body.design === 'object' ? req.body.design : req.body;
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+            return res.status(400).json({ success: false, error: 'Invalid website design data.' });
+        }
+
+        const sanitized = mergeAndSanitizeSiteDesign(payload);
+        const now = new Date();
+        const adminName = req.user?.name || 'Admin';
+
+        const updated = await SiteSettings.findOneAndUpdate(
+            { id: 1 },
+            {
+                $set: {
+                    website_design: sanitized,
+                    website_design_updated_at: now,
+                    website_design_updated_by: adminName
+                }
+            },
+            { returnDocument: 'after', upsert: true }
+        ).select('website_design website_design_updated_at website_design_updated_by').lean();
+
+        return res.json({
+            success: true,
+            message: 'Website changes saved! Customer site updated.',
+            design: mergeAndSanitizeSiteDesign(updated?.website_design),
+            updated_at: updated?.website_design_updated_at || now,
+            updated_by: updated?.website_design_updated_by || adminName
+        });
+    } catch (err) {
+        console.error('Website editor save error:', err);
+        return res.status(500).json({ success: false, error: 'Failed to save website changes.' });
+    }
+});
+
+router.post('/website-editor/reset', requireWebsiteEditorToken, async (req, res) => {
+    try {
+        const now = new Date();
+        const adminName = req.user?.name || 'Admin';
+
+        await SiteSettings.findOneAndUpdate(
+            { id: 1 },
+            {
+                $set: {
+                    website_design: null,
+                    website_design_updated_at: now,
+                    website_design_updated_by: adminName
+                }
+            },
+            { returnDocument: 'after', upsert: true }
+        );
+
+        return res.json({
+            success: true,
+            message: 'Website design reset to default!',
+            design: mergeAndSanitizeSiteDesign(null),
+            updated_at: now,
+            updated_by: adminName
+        });
+    } catch (err) {
+        console.error('Website editor reset error:', err);
+        return res.status(500).json({ success: false, error: 'Failed to reset website design.' });
+    }
+});
+
+router.post('/website-editor/upload', requireWebsiteEditorToken, (req, res) => {
+    siteAssetUpload.single('image')(req, res, async (uploadErr) => {
+        if (uploadErr) {
+            return res.status(400).json({ success: false, error: uploadErr.message || 'Image upload failed.' });
+        }
+        try {
+            if (!req.file) {
+                return res.status(400).json({ success: false, error: 'Please select an image file.' });
+            }
+            const rawSlot = String(req.body?.slot || 'asset').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+            const allowedSlots = new Set(['banner', 'logo', 'background', 'asset']);
+            const slot = allowedSlots.has(rawSlot) ? rawSlot : 'asset';
+            const mediaId = `site-${slot}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+
+            await Media.create({
+                id: mediaId,
+                kind: 'site_asset',
+                filename: req.file.originalname || `${mediaId}.png`,
+                mime_type: req.file.mimetype || 'image/png',
+                size: req.file.size || req.file.buffer.length,
+                data: req.file.buffer
+            });
+
+            return res.json({
+                success: true,
+                message: 'Image uploaded!',
+                url: `/api/media/${mediaId}`,
+                slot
+            });
+        } catch (err) {
+            console.error('Website asset upload error:', err);
+            return res.status(500).json({ success: false, error: 'Failed to store uploaded image.' });
+        }
+    });
 });
 
 // 8. 1-Click Complete MongoDB Database JSON Export / Backup
@@ -943,6 +1455,360 @@ router.get('/backup-db', async (req, res) => {
     } catch (err) {
         console.error('Backup error:', err);
         res.status(500).json({ success: false, error: 'Database backup failed.' });
+    }
+});
+
+// 9. Owner-Approved Admin Password Access & Audit Trail
+const ownerVerifyAttempts = new Map();
+
+async function recordPasswordAudit({ orderId, requestId = null, action, req, details = '' }) {
+    try {
+        const actor = req.ownerUser?.name || req.user?.name || req.user?.email || 'Admin';
+        const actorRole = isAuthorizedOwner(req) ? 'owner' : (req.user?.role || 'admin');
+        const ip = req.ip || req.socket?.remoteAddress || '';
+        await PasswordAccessAudit.create({
+            order_id: orderId,
+            request_id: requestId,
+            action,
+            actor,
+            actor_role: actorRole,
+            ip,
+            details
+        });
+    } catch (err) {
+        console.error('Password access audit log error:', err.message);
+    }
+}
+
+router.get('/owner/status', async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store');
+        const envHash = (process.env.OWNER_PIN_HASH || '').trim();
+        let dbHash = '';
+        if (!envHash) {
+            const site = await SiteSettings.findOne({ id: 1 }).select('+owner_pin_hash').lean();
+            dbHash = (site?.owner_pin_hash || '').trim();
+        }
+        return res.json({ success: true, configured: Boolean(envHash || dbHash) });
+    } catch (err) {
+        return res.status(500).json({ success: false, error: 'Failed to check Owner PIN status.' });
+    }
+});
+
+router.post('/owner/set-pin', async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store');
+        const { pin, confirm_pin } = req.body || {};
+        if (typeof pin !== 'string' || pin.length < 6) {
+            return res.status(400).json({ success: false, error: 'Owner PIN must be at least 6 characters.' });
+        }
+        if (pin !== confirm_pin) {
+            return res.status(400).json({ success: false, error: 'Owner PIN and Confirm Owner PIN do not match.' });
+        }
+
+        const salt = crypto.randomBytes(16).toString('hex');
+        const hash = crypto.scryptSync(pin, salt, 64).toString('hex');
+        const combined = `${salt}:${hash}`;
+
+        await SiteSettings.findOneAndUpdate(
+            { id: 1 },
+            { $set: { owner_pin_hash: combined } },
+            { upsert: true }
+        );
+
+        return res.json({ success: true, configured: true, message: 'Owner PIN saved securely!' });
+    } catch (err) {
+        console.error('Set Owner PIN error:', err.message);
+        return res.status(500).json({ success: false, error: 'Failed to save Owner PIN.' });
+    }
+});
+
+router.post('/owner/verify', async (req, res) => {
+    const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+    const now = Date.now();
+    const record = ownerVerifyAttempts.get(clientIp);
+
+    if (record && record.lockedUntil > now) {
+        const retryAfterSec = Math.ceil((record.lockedUntil - now) / 1000);
+        return res.status(429).json({
+            success: false,
+            error: `Too many failed Owner PIN attempts. Try again in ${retryAfterSec}s.`
+        });
+    }
+
+    let configuredHash = (process.env.OWNER_PIN_HASH || '').trim();
+    if (!configuredHash) {
+        const site = await SiteSettings.findOne({ id: 1 }).select('+owner_pin_hash').lean().catch(() => null);
+        configuredHash = (site?.owner_pin_hash || '').trim();
+    }
+    if (!configuredHash) {
+        return res.status(503).json({
+            success: false,
+            error: 'Owner PIN is not configured on the server.'
+        });
+    }
+
+    const { pin } = req.body || {};
+    if (typeof pin !== 'string' || pin.length === 0) {
+        return res.status(400).json({ success: false, error: 'Owner PIN is required.' });
+    }
+
+    if (!verifyAdminPin(pin, configuredHash)) {
+        const currentCount = record && record.lockedUntil <= now ? 0 : (record?.count || 0);
+        const nextCount = currentCount + 1;
+        const lockedUntil = nextCount >= PIN_MAX_ATTEMPTS ? now + PIN_LOCKOUT_MS : 0;
+        ownerVerifyAttempts.set(clientIp, { count: nextCount, lockedUntil });
+        return res.status(401).json({ success: false, error: 'Invalid Owner PIN.' });
+    }
+
+    ownerVerifyAttempts.delete(clientIp);
+    const ownerToken = generateToken({
+        id: req.user?.id ?? 0,
+        name: 'Owner',
+        role: 'owner',
+        is_owner: true,
+        auth_type: 'owner_pin'
+    }, 15 * 60);
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+        success: true,
+        owner_token: ownerToken,
+        expires_in: 900
+    });
+});
+
+router.post('/orders/:id/password-access/request', async (req, res) => {
+    try {
+        const orderId = req.params.id;
+        const reason = String(req.body?.reason || '').trim().slice(0, 240);
+        const order = await Order.findOne({ id: orderId }).select('+account_password').lean();
+        if (!order) {
+            return res.status(404).json({ success: false, error: 'Order not found.' });
+        }
+        if (!order.account_password) {
+            return res.status(400).json({ success: false, error: 'This order has no stored account password.' });
+        }
+
+        const now = new Date();
+        const existingActive = await PasswordAccessRequest.findOne({
+            order_id: orderId,
+            status: { $in: ['pending', 'approved'] },
+            $or: [{ expires_at: null }, { expires_at: { $gt: now } }]
+        }).lean();
+
+        if (existingActive) {
+            return res.json({
+                success: true,
+                already_exists: true,
+                request: existingActive,
+                message: existingActive.status === 'approved'
+                    ? 'Password access is already approved for this order.'
+                    : 'Password access request is already pending Owner approval.'
+            });
+        }
+
+        const reqId = `PAR-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+        const requestedBy = req.user?.name || req.user?.email || 'Admin';
+        const created = await PasswordAccessRequest.create({
+            id: reqId,
+            order_id: orderId,
+            requested_by: requestedBy,
+            reason,
+            status: 'pending'
+        });
+
+        await recordPasswordAudit({
+            orderId,
+            requestId: reqId,
+            action: 'requested',
+            req,
+            details: reason || 'Admin requested password access'
+        });
+
+        return res.json({
+            success: true,
+            request: created.toObject ? created.toObject() : created,
+            message: 'Password access requested. Waiting for Owner approval.'
+        });
+    } catch (err) {
+        console.error('Password access request error:', err);
+        return res.status(500).json({ success: false, error: 'Failed to request password access.' });
+    }
+});
+
+router.get('/password-access/requests', async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store');
+        const orderId = req.query.order_id ? String(req.query.order_id).trim() : null;
+        const filter = orderId ? { order_id: orderId } : {};
+        const requests = await PasswordAccessRequest.find(filter).sort({ created_at: -1 }).limit(50).lean();
+        const isOwner = isAuthorizedOwner(req);
+        const auditLogs = isOwner
+            ? await PasswordAccessAudit.find(filter).sort({ created_at: -1 }).limit(50).lean()
+            : [];
+        return res.json({ success: true, is_owner: isOwner, requests, auditLogs });
+    } catch (err) {
+        console.error('List password access requests error:', err);
+        return res.status(500).json({ success: false, error: 'Failed to fetch password access requests.' });
+    }
+});
+
+router.post('/password-access/:requestId/approve', ownerMiddleware, async (req, res) => {
+    try {
+        const { requestId } = req.params;
+        const ttlMinutes = Math.min(Math.max(1, Number(req.body?.ttl_minutes) || 10), 30);
+        const now = new Date();
+        const expiresAt = new Date(now.getTime() + ttlMinutes * 60 * 1000);
+        const approver = req.ownerUser?.name || req.user?.name || 'Owner';
+
+        const updated = await PasswordAccessRequest.findOneAndUpdate(
+            { id: requestId, status: { $in: ['pending', 'approved'] } },
+            {
+                $set: {
+                    status: 'approved',
+                    approved_by: approver,
+                    approved_at: now,
+                    expires_at: expiresAt
+                }
+            },
+            { returnDocument: 'after' }
+        ).lean();
+
+        if (!updated) {
+            return res.status(404).json({ success: false, error: 'Password access request not found or already closed.' });
+        }
+
+        await recordPasswordAudit({
+            orderId: updated.order_id,
+            requestId: updated.id,
+            action: 'approved',
+            req,
+            details: `Approved for ${ttlMinutes}m`
+        });
+
+        return res.json({ success: true, request: updated, message: `Approved for ${ttlMinutes} minutes.` });
+    } catch (err) {
+        console.error('Approve password access error:', err);
+        return res.status(500).json({ success: false, error: 'Failed to approve password access.' });
+    }
+});
+
+router.post('/password-access/:requestId/reject', ownerMiddleware, async (req, res) => {
+    try {
+        const { requestId } = req.params;
+        const updated = await PasswordAccessRequest.findOneAndUpdate(
+            { id: requestId, status: 'pending' },
+            {
+                $set: {
+                    status: 'rejected',
+                    approved_by: req.ownerUser?.name || req.user?.name || 'Owner',
+                    approved_at: new Date()
+                }
+            },
+            { returnDocument: 'after' }
+        ).lean();
+
+        if (!updated) {
+            return res.status(404).json({ success: false, error: 'Pending password access request not found.' });
+        }
+
+        await recordPasswordAudit({
+            orderId: updated.order_id,
+            requestId: updated.id,
+            action: 'rejected',
+            req,
+            details: 'Owner rejected password access request'
+        });
+
+        return res.json({ success: true, request: updated, message: 'Password access request rejected.' });
+    } catch (err) {
+        console.error('Reject password access error:', err);
+        return res.status(500).json({ success: false, error: 'Failed to reject password access.' });
+    }
+});
+
+router.post('/orders/:id/password-access/reveal', async (req, res) => {
+    try {
+        res.setHeader('Cache-Control', 'no-store');
+        const orderId = req.params.id;
+        const mode = req.body?.mode === 'copy' ? 'copy' : 'view';
+        const now = new Date();
+        const isOwner = isAuthorizedOwner(req);
+
+        let approvedReq = null;
+        if (!isOwner) {
+            approvedReq = await PasswordAccessRequest.findOne({
+                order_id: orderId,
+                status: 'approved',
+                expires_at: { $gt: now }
+            }).lean();
+
+            if (!approvedReq) {
+                await recordPasswordAudit({
+                    orderId,
+                    action: 'denied',
+                    req,
+                    details: `Unauthorized ${mode} attempt without active Owner approval`
+                });
+                return res.status(403).json({
+                    success: false,
+                    error: 'Owner approval is required (or previous approval expired) before viewing or copying this password.'
+                });
+            }
+        }
+
+        const order = await Order.findOne({ id: orderId }).select('+account_password').lean();
+        if (!order || !order.account_password) {
+            return res.status(404).json({ success: false, error: 'Order or password not found.' });
+        }
+
+        if (approvedReq) {
+            await PasswordAccessRequest.findOneAndUpdate(
+                { id: approvedReq.id },
+                { $set: { accessed_count: (approvedReq.accessed_count || 0) + 1, last_accessed_at: now } }
+            ).catch(() => {});
+        }
+
+        await recordPasswordAudit({
+            orderId,
+            requestId: approvedReq?.id || null,
+            action: mode === 'copy' ? 'copied' : 'viewed',
+            req,
+            details: isOwner ? 'Direct Owner access' : 'Owner-approved Admin access'
+        });
+
+        return res.json({
+            success: true,
+            account_password: order.account_password,
+            expires_at: approvedReq?.expires_at || null
+        });
+    } catch (err) {
+        console.error('Reveal password error:', err);
+        return res.status(500).json({ success: false, error: 'Failed to reveal password.' });
+    }
+});
+
+router.post('/orders/:id/password-access/hide', async (req, res) => {
+    try {
+        const orderId = req.params.id;
+        const revoke = req.body?.revoke === true;
+        if (revoke) {
+            await PasswordAccessRequest.findOneAndUpdate(
+                { order_id: orderId, status: 'approved' },
+                { $set: { status: 'revoked' } }
+            ).catch(() => {});
+        }
+        await recordPasswordAudit({
+            orderId,
+            action: 'hidden',
+            req,
+            details: revoke ? 'Password hidden and access closed' : 'Password hidden in Admin UI'
+        });
+        return res.json({ success: true });
+    } catch (err) {
+        console.error('Hide password audit error:', err);
+        return res.status(500).json({ success: false, error: 'Failed to record hide event.' });
     }
 });
 
