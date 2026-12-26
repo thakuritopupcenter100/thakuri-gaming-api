@@ -1,0 +1,18 @@
+{
+  "name": "thakuri-topup-center100",
+  "version": "1.0.0",
+  "private": true,
+  "description": "THAKURI TOPUP CENTER100 - Monorepo for Vercel Deployment",
+  "scripts": {
+    "build": "cd thakuri-gaming-frontend && npm install --include=dev && npm run build"
+  },
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "mongoose": "^9.13.0",
+    "multer": "^2.5.0",
+    "qrcode": "^1.5.4",
+    "ws": "^8.23.1"
+  }
+}
