@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   sync-orders:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.MATRIX_ORDER_SYNC_ENABLED == 'true'
     name: Sync Pending Matrix Orders (Read-Only)
     runs-on: ubuntu-latest
     timeout-minutes: 5
