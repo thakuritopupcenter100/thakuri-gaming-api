@@ -1165,8 +1165,10 @@ img, svg, video, canvas {
 .games-section { padding: 80px 0; }
 .games-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
   gap: 24px;
+  width: 100%;
+  min-width: 0;
 }
 .game-card {
   background: var(--bg-card);
@@ -1176,6 +1178,8 @@ img, svg, video, canvas {
   cursor: pointer;
   transition: var(--transition);
   position: relative;
+  min-width: 0;
+  max-width: 100%;
 }
 .game-card:hover {
   transform: translateY(-5px);
@@ -1243,7 +1247,8 @@ img, svg, video, canvas {
   border-radius: var(--radius-lg);
   padding: 30px;
   width: 100%;
-  max-width: 540px;
+  max-width: min(540px, 100%);
+  box-sizing: border-box;
   max-height: 90vh;
   overflow-y: auto;
   position: relative;
@@ -2070,12 +2075,15 @@ select.form-input option { background: #0d1120; }
   .games-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+    width: 100%;
+    min-width: 0;
   }
   .game-card {
     border-radius: 12px;
     display: flex;
     flex-direction: column;
     min-width: 0;
+    max-width: 100%;
   }
   .game-card-media { aspect-ratio: 16 / 9; }
   .game-badge {

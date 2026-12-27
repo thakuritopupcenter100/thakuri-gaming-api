@@ -94,7 +94,7 @@ export default function OrderTrackModal({ onClose, onOpenAuth }) {
 
   return (
     <div className="modal-overlay active" onClick={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal-box" role="dialog" aria-modal="true" style={{ maxWidth: 520 }}>
+      <div className="modal-box" role="dialog" aria-modal="true" style={{ maxWidth: 'min(520px, 100%)' }}>
         <button type="button" className="modal-close" aria-label="Close modal" onClick={onClose}>&times;</button>
 
         <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.5rem', marginBottom: 6 }}>
@@ -106,8 +106,9 @@ export default function OrderTrackModal({ onClose, onOpenAuth }) {
 
         <form onSubmit={handleTrack} style={{ marginBottom: 16 }}>
           <div className="form-group">
-            <label className="form-label">Order ID</label>
+            <label className="form-label" htmlFor="track-order-id">Order ID</label>
             <input
+              id="track-order-id"
               type="text"
               className="form-input"
               placeholder="e.g. TK-123456"
@@ -118,11 +119,13 @@ export default function OrderTrackModal({ onClose, onOpenAuth }) {
           </div>
 
           <div className="form-group">
-            <label className="form-label">
+            <label className="form-label" htmlFor="track-verify-value">
               {currentUser ? 'Player ID / Transaction Code (optional for your own orders)' : 'Verification (Required for Guest Orders)'}
             </label>
             <div className="track-verify-row">
               <select
+                id="track-verify-type"
+                aria-label="Verification Type"
                 className="form-input track-verify-select"
                 value={verifyType}
                 onChange={e => setVerifyType(e.target.value)}
@@ -131,6 +134,7 @@ export default function OrderTrackModal({ onClose, onOpenAuth }) {
                 <option value="transaction_code">Transaction Code</option>
               </select>
               <input
+                id="track-verify-value"
                 type="text"
                 className="form-input"
                 placeholder={verifyType === 'player_id' ? 'Enter Player ID' : 'Enter Txn Code'}
