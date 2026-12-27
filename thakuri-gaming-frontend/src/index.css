@@ -1201,9 +1201,9 @@ img, svg, video, canvas {
 }
 .game-card:hover .game-card-media img { transform: scale(1.06); }
 .game-badge {
-  position: absolute;
-  top: 12px;
-  right: 12px;
+  display: inline-block;
+  align-self: flex-start;
+  margin-bottom: 6px;
   background: rgba(0, 242, 254, 0.9);
   color: #000;
   font-size: 0.7rem;
@@ -1283,8 +1283,13 @@ img, svg, video, canvas {
   display: flex;
   gap: 8px;
 }
+.track-verify-row > .form-input {
+  flex: 1;
+  min-width: 0;
+}
 .track-verify-select {
   width: 170px;
+  max-width: 100%;
   flex-shrink: 0;
 }
 .roblox-steps-grid {
@@ -1933,8 +1938,10 @@ select.form-input option { background: #0d1120; }
 
   /* Announcement Bar */
   .announcement-bar { padding: 6px 0; font-size: 0.74rem; }
-  .announcement-content { gap: 6px; justify-content: center; text-align: center; }
+  .announcement-content { flex-direction: column; gap: 4px; justify-content: center; text-align: center; }
   .announcement-text {
+    flex: none !important;
+    width: 100%;
     justify-content: center;
     font-size: 0.74rem;
     line-height: 1.35;
@@ -2046,7 +2053,9 @@ select.form-input option { background: #0d1120; }
   .top-up-cta-btn, .top-order-cta-btn { min-height: 44px; padding: 10px 8px; font-size: 0.88rem; min-width: 0; }
   .top-social-panel { grid-column: 1 / -1; padding: 8px 10px; min-width: 0; }
   .top-social-btn { min-height: 40px; padding: 8px 10px; font-size: 0.8rem; }
-  .top-full-strip { font-size: 0.80rem; letter-spacing: 1px; padding: 7px 10px; width: calc(100% - 56px); word-break: break-word; }
+  .top-full-strip { font-size: 0.80rem; letter-spacing: 1px; padding: 7px 10px; width: 100%; box-sizing: border-box; word-break: break-word; }
+  .track-verify-row { flex-direction: column; }
+  .track-verify-select { width: 100%; }
   .why-topup-panel { min-width: 0; max-width: 100%; }
   .why-topup-panel.why-topup-desktop { display: none; }
   .why-mobile-section { display: block; padding: 0 0 14px; }
@@ -2070,10 +2079,9 @@ select.form-input option { background: #0d1120; }
   }
   .game-card-media { aspect-ratio: 16 / 9; }
   .game-badge {
-    top: 6px;
-    right: 6px;
-    font-size: 0.6rem;
-    padding: 2px 7px;
+    margin-bottom: 5px;
+    font-size: 0.62rem;
+    padding: 2px 8px;
   }
   .game-card-content {
     padding: 10px 8px;

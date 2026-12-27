@@ -425,11 +425,11 @@ export default function HomePage() {
                   <div className="game-card-media">
                     <img src={getGameLogo(game)} alt={game.name}
                       onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = '/assets/logo.svg'; e.currentTarget.style.padding = '14px'; e.currentTarget.style.background = 'linear-gradient(135deg, #1a1f3a, #0f1428)'; }} />
+                  </div>
+                  <div className="game-card-content">
                     <span className="game-badge" style={gameUnavailable ? { background: 'rgba(239, 68, 68, 0.85)', color: '#fff' } : undefined}>
                       {ordersPaused ? '⏸ Paused' : gameUnavailable ? 'NOT AVAILABLE' : '⚡ Instant'}
                     </span>
-                  </div>
-                  <div className="game-card-content">
                     <h3 className="game-name">{game.name}</h3>
                     <p className="game-category">{game.category || 'Online Game'}</p>
                     <div className="game-card-footer">

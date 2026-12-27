@@ -321,6 +321,7 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
             {servicePaused && (
               <div
                 style={{
+                  marginTop: 26,
                   marginBottom: 14,
                   padding: '10px 14px',
                   borderRadius: 'var(--radius-md)',
