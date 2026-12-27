@@ -59,13 +59,15 @@ export default function AdminOrders() {
   const [wsConnected, setWsConnected] = useState(false);
   const { showToast } = useToast();
   const wsRef = useRef(null);
+  const fetchingOrdersRef = useRef(false);
 
   const getToken = () => localStorage.getItem('tk_admin_token');
 
-  const fetchOrders = useCallback(async () => {
+  const fetchOrders = useCallback(async ({ silent = false } = {}) => {
     const token = getToken();
-    if (!token) return;
-    setLoading(true);
+    if (!token || fetchingOrdersRef.current) return;
+    fetchingOrdersRef.current = true;
+    if (!silent) setLoading(true);
     try {
       const params = new URLSearchParams();
       if (filterStatus !== 'all') params.set('status', filterStatus);
@@ -78,9 +80,11 @@ export default function AdminOrders() {
       if (data.success) setOrders(data.orders || []);
       else if (res.status === 401 || res.status === 403) showToast('Session expired. Please log in again.', 'error');
     } catch {
-      showToast('Failed to fetch orders', 'error');
+      if (!silent) showToast('Failed to fetch orders', 'error');
+    } finally {
+      fetchingOrdersRef.current = false;
+      if (!silent) setLoading(false);
     }
-    setLoading(false);
   }, [filterStatus, searchQuery]);
 
   const fetchPasswordRequests = useCallback(async () => {
@@ -103,6 +107,15 @@ export default function AdminOrders() {
     fetchOrders();
     fetchPasswordRequests();
   }, [fetchOrders, fetchPasswordRequests]);
+
+  useEffect(() => {
+    const hasActiveOrders = orders.some(o => o.status === 'pending' || o.status === 'processing');
+    if (!hasActiveOrders) return;
+    const timer = setInterval(() => {
+      fetchOrders({ silent: true });
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [orders, fetchOrders]);
 
   useEffect(() => {
     const token = getToken();
