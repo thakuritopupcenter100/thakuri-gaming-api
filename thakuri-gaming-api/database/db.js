@@ -34,7 +34,16 @@ function verifyPassword(password, hash, salt) {
     return crypto.timingSafeEqual(Buffer.from(testHash, 'hex'), Buffer.from(hash, 'hex'));
 }
 
-async function connectDB(customUri) {
+async function connectDB(customUriOrOptions, maybeOptions = {}) {
+    let customUri = null;
+    let options = maybeOptions && typeof maybeOptions === 'object' ? maybeOptions : {};
+    if (customUriOrOptions && typeof customUriOrOptions === 'object') {
+        options = customUriOrOptions;
+        customUri = options.uri || null;
+    } else if (typeof customUriOrOptions === 'string') {
+        customUri = customUriOrOptions;
+    }
+
     if (isConnected && mongoose.connection.readyState === 1) {
         return;
     }
@@ -59,8 +68,10 @@ async function connectDB(customUri) {
         isConnected = true;
         console.log(`🍃 Connected to MongoDB: ${uri.replace(/\/\/([^:]+):([^@]+)@/, '//***:***@')}`);
 
-        // Seed initial collections
-        await seedInitialData();
+        // Seed initial collections unless explicitly skipped (e.g., least-privilege background sync)
+        if (!options.skipSeed) {
+            await seedInitialData();
+        }
     } catch (err) {
         console.error(`⚠️ MongoDB Connection Error: ${err.message}`);
         console.warn(`👉 To connect MongoDB, set MONGODB_URI in .env or start MongoDB on mongodb://127.0.0.1:27017/thakuri_gaming`);

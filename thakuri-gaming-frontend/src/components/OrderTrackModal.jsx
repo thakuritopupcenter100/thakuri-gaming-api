@@ -38,6 +38,22 @@ export default function OrderTrackModal({ onClose, onOpenAuth }) {
     return () => client.close()
   }, [currentUser])
 
+  useEffect(() => {
+    if (!order || (order.status !== 'pending' && order.status !== 'processing')) return
+    const timer = setInterval(async () => {
+      try {
+        const params = {}
+        const cleanVerify = verifyValue.trim()
+        if (cleanVerify) params[verifyType] = cleanVerify
+        const { data } = await ordersAPI.track(order.id, params)
+        if (data?.success && data.order) {
+          setOrder(data.order)
+        }
+      } catch {}
+    }, 10000)
+    return () => clearInterval(timer)
+  }, [order?.id, order?.status, verifyType, verifyValue])
+
   async function handleTrack(e) {
     e.preventDefault()
     const cleanId = orderId.trim().replace(/^#/, '')

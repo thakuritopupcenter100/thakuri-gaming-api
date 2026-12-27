@@ -193,6 +193,7 @@ router.get('/orders', async (req, res) => {
 
 
         const rawOrders = await Order.find(query).select('+account_password').sort({ created_at: -1 }).lean();
+        await supplierService.syncPendingMatrixOrders(rawOrders);
         const orders = rawOrders.map(o => {
             const hasPassword = Boolean(o.account_password && String(o.account_password).length > 0);
             const safeOrder = { ...o };
@@ -324,10 +325,8 @@ router.put('/orders/:id/verify-payment', async (req, res) => {
                 order.verification_note = verification_note;
                 order.admin_notes = verification_note;
             }
-            // If order was already in 'processing', verifying payment marks it 'completed'; otherwise move to 'processing'
-            if (order.status === 'processing') {
-                order.status = 'completed';
-            } else if (order.status === 'pending' || order.status === 'cancelled') {
+            // Payment verification alone must NEVER mark an order 'completed' (only confirmed delivery/Matrix SUCCESS can)
+            if (order.status === 'pending' || order.status === 'cancelled' || order.status === 'processing') {
                 order.status = 'processing';
             }
         } else {

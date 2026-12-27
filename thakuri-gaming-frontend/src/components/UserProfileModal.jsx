@@ -81,6 +81,16 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
     }
   }
 
+  useEffect(() => {
+    if (!currentUser) return
+    const hasActiveOrders = orders.some(o => o.status === 'pending' || o.status === 'processing')
+    if (!hasActiveOrders) return
+    const timer = setInterval(() => {
+      fetchOrders()
+    }, 10000)
+    return () => clearInterval(timer)
+  }, [currentUser, orders])
+
   async function fetchOrders() {
     const token = localStorage.getItem('tk_token')
     if (!token) return

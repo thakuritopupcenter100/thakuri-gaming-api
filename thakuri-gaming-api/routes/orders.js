@@ -13,6 +13,7 @@ const { broadcastOrderUpdate, saveAndBroadcastOrderMessage } = require('../servi
 const { createRateLimiter } = require('../utils/rateLimiter');
 const { stripInternalOrderFields } = require('../utils/orderSanitizer');
 const { getPackageAvailability } = require('../utils/packageAvailability');
+const supplierService = require('../services/supplier_service');
 
 const orderSubmitLimiter = createRateLimiter({
     windowMs: 15 * 60 * 1000,
@@ -265,7 +266,7 @@ router.get('/track/:id', optionalAuthMiddleware, async (req, res) => {
         }
 
         const order = await Order.findOne(query)
-            .select('id game_name package_name amount_currency price player_id server_id payment_method payment_verified status created_at updated_at admin_notes messages supplier_status supplier_failure_reason')
+            .select('id game_name package_name amount_currency price player_id server_id payment_method payment_verified status created_at updated_at admin_notes messages supplier_provider supplier_order_id supplier_status supplier_failure_reason supplier_last_checked_at')
             .lean();
 
         if (!order) {
@@ -275,7 +276,9 @@ router.get('/track/:id', optionalAuthMiddleware, async (req, res) => {
             });
         }
 
-        res.json({ success: true, order });
+        await supplierService.syncPendingMatrixOrders([order]);
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, order: stripInternalOrderFields(order) });
     } catch (err) {
         console.error('Track order error:', err);
         res.status(500).json({ success: false, error: 'Failed to track order.' });
@@ -306,7 +309,9 @@ router.get('/track', authMiddleware, async (req, res) => {
 // User's Own Order History
 router.get('/my-orders', authMiddleware, async (req, res) => {
     try {
+        res.set('Cache-Control', 'no-store');
         const orders = await Order.find({ user_id: req.user.id }).sort({ created_at: -1 }).lean();
+        await supplierService.syncPendingMatrixOrders(orders);
 
         res.json({
             success: true,

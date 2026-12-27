@@ -1,0 +1,47 @@
+name: Matrix Background Order Status Sync
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: matrix-order-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-orders:
+    if: github.ref == 'refs/heads/main'
+    name: Sync Pending Matrix Orders (Read-Only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: thakuri-gaming-api/package-lock.json
+
+      - name: Install backend production dependencies
+        working-directory: thakuri-gaming-api
+        run: npm ci --omit=dev
+
+      - name: Run read-only Matrix order status sync
+        working-directory: thakuri-gaming-api
+        env:
+          NODE_ENV: production
+          MATRIX_MODE: live
+          MATRIX_ALLOW_LIVE: 'false'
+          MATRIX_AUTO_DISPATCH: 'false'
+          MATRIX_BASE_URL: https://matrixgamingstore.com/api/v1/reseller
+          MATRIX_LIVE_API_KEY: ${{ secrets.MATRIX_LIVE_API_KEY }}
+          MONGODB_URI: ${{ secrets.MONGODB_SYNC_URI || secrets.MONGODB_URI }}
+        run: node scripts/poll_matrix_orders.js

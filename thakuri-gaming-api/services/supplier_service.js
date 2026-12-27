@@ -929,8 +929,19 @@ class SupplierService {
             };
         }
 
+        const requestedMode = String(process.env.MATRIX_MODE || 'test').trim().toLowerCase();
+        const useReadOnlyLive = requestedMode === 'live' && !isVercelPreviewEnv();
+        const roCfg = useReadOnlyLive ? this.getReadOnlyLiveConfig() : null;
         const cfg = this.getMatrixConfig();
-        if (!cfg.configured) {
+
+        if (useReadOnlyLive) {
+            if (!roCfg.configured) {
+                return {
+                    success: false,
+                    message: 'MATRIX_LIVE_API_KEY is missing or invalid for read-only live status check.'
+                };
+            }
+        } else if (!cfg.configured) {
             return {
                 success: false,
                 message: 'MATRIX_API_KEY is not configured in backend environment variables.'
@@ -949,10 +960,22 @@ class SupplierService {
                 };
             }
 
-            const res = await this._matrixRequest(
-                'GET',
-                `/orders/${encodeURIComponent(order.supplier_order_id)}`
-            );
+            const res = useReadOnlyLive
+                ? await this._makeRequest(
+                    new URL(`${roCfg.baseUrl}/orders/${encodeURIComponent(order.supplier_order_id)}`),
+                    {
+                        method: 'GET',
+                        headers: {
+                            'Authorization': `Bearer ${roCfg.apiKey}`,
+                            'Accept': 'application/json'
+                        }
+                    },
+                    null
+                )
+                : await this._matrixRequest(
+                    'GET',
+                    `/orders/${encodeURIComponent(order.supplier_order_id)}`
+                );
 
             if (!res.ok) {
                 const errMsg = res.data?.message || res.data?.error || `HTTP ${res.statusCode}`;
@@ -986,7 +1009,7 @@ class SupplierService {
                 updated_at: new Date()
             };
 
-            const isSimulated = isTestModeResponse(data, cfg, res.data);
+            const isSimulated = isTestModeResponse(data, useReadOnlyLive ? { isTestKey: false } : cfg, res.data);
             // Only update customer order status if payment is verified, and never complete a real order from a test-mode response
             if (mapped.orderStatus === 'failed') {
                 updateFields.status = resolveFailureOrderStatus(order, failureReason, res.data);
@@ -1349,6 +1372,7 @@ class SupplierService {
             const safeLimit = Math.min(Math.max(1, Number(limit) || 20), 50);
 
             const candidates = await Order.find({
+                status: { $nin: TERMINAL_ORDER_STATUSES },
                 supplier_provider: 'matrix',
                 supplier_order_id: { $type: 'string', $gt: '' },
                 supplier_status: { $in: ['DISPATCHING', 'RECEIVED', 'PROCESSING', 'PENDING', 'TIMEOUT_UNKNOWN'] },
@@ -1375,6 +1399,51 @@ class SupplierService {
         } finally {
             await this._releaseDistributedLock(lockKey, owner);
         }
+    }
+
+    /**
+     * Lightweight, rate-limited read-only sync for active 'processing' Matrix orders
+     * when Customer Panel or Admin Orders fetches order status.
+     * Mutates matching entries in `orders` in-place with updated fields.
+     */
+    async syncPendingMatrixOrders(orders, { minIntervalMs = 8000, maxChecks = 5 } = {}) {
+        if (!Array.isArray(orders) || orders.length === 0) return { checked: 0, updated: 0 };
+        const requestedMode = String(process.env.MATRIX_MODE || 'test').trim().toLowerCase();
+        const isConfigured = requestedMode === 'live' && !isVercelPreviewEnv()
+            ? this.getReadOnlyLiveConfig().configured
+            : this.getMatrixConfig().configured;
+        if (!isConfigured) return { checked: 0, updated: 0 };
+
+        const now = Date.now();
+        const activeSupplierStatuses = new Set(['DISPATCHING', 'RECEIVED', 'PROCESSING', 'PENDING', 'TIMEOUT_UNKNOWN']);
+        let checked = 0;
+        let updated = 0;
+
+        for (let i = 0; i < orders.length && checked < maxChecks; i++) {
+            const o = orders[i];
+            if (!o || o.status !== 'processing') continue;
+            if (o.supplier_provider !== 'matrix') continue;
+            if (!o.supplier_order_id || String(o.supplier_order_id).trim() === '') continue;
+            const supStatus = String(o.supplier_status || '').trim().toUpperCase();
+            if (!activeSupplierStatuses.has(supStatus)) continue;
+            if (o.supplier_last_checked_at) {
+                const ageMs = now - new Date(o.supplier_last_checked_at).getTime();
+                if (Number.isFinite(ageMs) && ageMs < minIntervalMs) continue;
+            }
+
+            checked += 1;
+            try {
+                const res = await this.checkOrderStatus(o);
+                if (res && res.success && res.order) {
+                    Object.assign(o, res.order);
+                    if (res.updated) updated += 1;
+                }
+            } catch {
+                // Non-fatal: keep existing order state on transient check failure
+            }
+        }
+
+        return { checked, updated };
     }
 
     async _matrixRequest(method, path, body = null, extraHeaders = {}) {
