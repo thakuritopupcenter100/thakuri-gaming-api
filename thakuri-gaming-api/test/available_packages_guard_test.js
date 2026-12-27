@@ -7,6 +7,7 @@ const express = require('express');
 
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'isolated_available_packages_guard_test_secret_32b';
+process.env.ACCOUNT_PASSWORD_ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 process.env.MATRIX_MODE = 'test';
 process.env.MATRIX_ALLOW_LIVE = 'false';
 process.env.MATRIX_AUTO_DISPATCH = 'false';

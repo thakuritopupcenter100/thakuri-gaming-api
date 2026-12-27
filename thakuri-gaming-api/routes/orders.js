@@ -13,6 +13,7 @@ const { broadcastOrderUpdate, saveAndBroadcastOrderMessage } = require('../servi
 const { createRateLimiter } = require('../utils/rateLimiter');
 const { stripInternalOrderFields } = require('../utils/orderSanitizer');
 const { getPackageAvailability } = require('../utils/packageAvailability');
+const { encryptSecret } = require('../utils/fieldCrypto');
 const supplierService = require('../services/supplier_service');
 
 const orderSubmitLimiter = createRateLimiter({
@@ -86,11 +87,12 @@ router.post('/', orderSubmitLimiter, authMiddleware, upload.single('screenshot')
         }
 
         const isRoblox = /^(roblox|robux(-code)?)$/i.test(String(game.slug || '').trim()) || /roblox|robux/i.test(String(game.name || ''));
+        const resolvedPassword = String(account_password || (isRoblox ? server_id : '') || '').trim();
 
-        if (isRoblox && account_password && String(account_password).trim() !== '') {
+        if (isRoblox && !resolvedPassword) {
             return res.status(400).json({
                 success: false,
-                error: 'Roblox orders do not accept or require a password. Please enter only your Roblox Username.'
+                error: 'Roblox Password is required for Robux Code.'
             });
         }
 
@@ -193,7 +195,7 @@ router.post('/', orderSubmitLimiter, authMiddleware, upload.single('screenshot')
             paid_amount: null,
             player_id: player_id.trim(),
             server_id: isRoblox ? null : (server_id ? server_id.trim() : null),
-            account_password: isRoblox ? null : (account_password && String(account_password).trim() ? String(account_password).trim() : null),
+            account_password: resolvedPassword ? encryptSecret(resolvedPassword) : null,
             payment_method: normalizedMethod,
             transaction_code: trimmedTxn,
             transaction_code_normalized: normalizedTxn,

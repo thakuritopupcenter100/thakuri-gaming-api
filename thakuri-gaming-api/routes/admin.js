@@ -24,6 +24,7 @@ const { ALLOWED_PAYMENT_METHODS, normalizeTransactionCode } = require('../servic
 const { sortGamePackages } = require('../utils/packageSort');
 const { DEFAULT_SITE_DESIGN, mergeAndSanitizeSiteDesign } = require('../utils/siteDesign');
 const { getPackageAvailability } = require('../utils/packageAvailability');
+const { decryptSecret } = require('../utils/fieldCrypto');
 
 // In-memory rate limiter for Admin PIN login attempts
 const pinLoginAttempts = new Map();
@@ -228,7 +229,7 @@ router.put('/orders/:id/verify-payment', async (req, res) => {
             });
         }
 
-        const order = await Order.findOne({ id: orderId });
+        const order = await Order.findOne({ id: orderId }).select('+account_password');
         if (!order) {
             return res.status(404).json({ success: false, error: 'Order not found.' });
         }
@@ -578,7 +579,7 @@ router.delete('/orders/:id', async (req, res) => {
 router.post('/orders/:id/dispatch-supplier', async (req, res) => {
     try {
         const orderId = req.params.id;
-        const order = await Order.findOne({ id: orderId });
+        const order = await Order.findOne({ id: orderId }).select('+account_password');
 
         if (!order) {
             return res.status(404).json({ success: false, error: 'Order not found.' });
@@ -613,7 +614,7 @@ router.post('/orders/:id/dispatch-supplier', async (req, res) => {
 router.post('/orders/:id/check-supplier-status', async (req, res) => {
     try {
         const orderId = req.params.id;
-        const order = await Order.findOne({ id: orderId });
+        const order = await Order.findOne({ id: orderId }).select('+account_password');
         if (!order) {
             return res.status(404).json({ success: false, error: 'Order not found.' });
         }
@@ -1830,9 +1831,11 @@ router.post('/orders/:id/password-access/reveal', async (req, res) => {
             details: isOwner ? 'Direct Owner access' : 'Owner-approved Admin access'
         });
 
+        const plainPassword = decryptSecret(order.account_password);
+
         return res.json({
             success: true,
-            account_password: order.account_password,
+            account_password: plainPassword,
             expires_at: approvedReq?.expires_at || null
         });
     } catch (err) {

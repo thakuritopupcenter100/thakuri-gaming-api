@@ -6,6 +6,7 @@ const express = require('express');
 
 // Strictly isolated test environment — never touches Production DB or real Matrix API
 process.env.JWT_SECRET = 'isolated_roblox_username_only_test_jwt_secret';
+process.env.ACCOUNT_PASSWORD_ENCRYPTION_KEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 process.env.MATRIX_MODE = 'test';
 process.env.MATRIX_ALLOW_LIVE = 'false';
 process.env.MATRIX_AUTO_DISPATCH = 'false';
@@ -114,11 +115,22 @@ function postJson(port, urlPath, bodyObj) {
     };
 
     try {
-        await run('robux-code accepts Username only without server_id or password', async () => {
+        await run('robux-code requires account_password or server_id (400 when missing, 200 when provided)', async () => {
+            const missing = await postJson(port, '/api/orders', {
+                game_id: 'robux-code',
+                package_id: 50,
+                player_id: 'ThakuriGamer99',
+                payment_method: 'esewa',
+                transaction_code: 'TXNROBUXMISSING001'
+            });
+            assert.equal(missing.status, 400);
+            assert.equal(missing.body?.success, false);
+
             const res = await postJson(port, '/api/orders', {
                 game_id: 'robux-code',
                 package_id: 50,
                 player_id: 'ThakuriGamer99',
+                account_password: 'TestRobloxPassword123',
                 payment_method: 'esewa',
                 transaction_code: 'TXNROBUX001'
             });
@@ -126,33 +138,40 @@ function postJson(port, urlPath, bodyObj) {
             assert.equal(res.body?.success, true);
             assert.equal(res.body?.order?.player_id, 'ThakuriGamer99');
             assert.equal(res.body?.order?.server_id, null);
-            assert.equal(res.body?.order?.account_password ?? null, null);
+            assert.equal(res.body?.order?.account_password ?? null, null, 'account_password must be stripped from public order response');
+            const stored = orders.find(o => o.id === res.body?.order?.id);
+            assert.ok(stored?.account_password?.startsWith('enc:v1:'), 'stored account_password must be AES-256-GCM encrypted');
+            assert.notEqual(stored?.account_password, 'TestRobloxPassword123');
         });
 
-        await run('roblox slug accepts Username only without server_id or password', async () => {
+        await run('roblox slug requires password and stores it securely without exposing in server_id', async () => {
             const res = await postJson(port, '/api/orders', {
                 game_id: 'roblox',
                 package_id: 990,
                 player_id: 'RobloxUser_1',
+                account_password: 'RobloxUserPass99',
                 payment_method: 'khalti',
                 transaction_code: 'TXNROBLOX002'
             });
             assert.equal(res.status, 200);
             assert.equal(res.body?.success, true);
             assert.equal(res.body?.order?.server_id, null);
+            assert.equal(res.body?.order?.account_password ?? null, null);
         });
 
-        await run('robux-code rejects account_password if submitted (400)', async () => {
+        await run('robux-code accepts password via server_id fallback and keeps public server_id null', async () => {
             const res = await postJson(port, '/api/orders', {
                 game_id: 'robux-code',
                 package_id: 50,
                 player_id: 'ThakuriGamer99',
-                account_password: 'ShouldBeRejectedPassword',
+                server_id: 'FallbackRobloxPassword',
                 payment_method: 'esewa',
                 transaction_code: 'TXNROBUXPWD003'
             });
-            assert.equal(res.status, 400);
-            assert.equal(res.body?.success, false);
+            assert.equal(res.status, 200);
+            assert.equal(res.body?.success, true);
+            assert.equal(res.body?.order?.server_id, null);
+            assert.equal(res.body?.order?.account_password ?? null, null);
         });
 
         await run('MLBB still requires server_id / Zone ID (400 when missing, 200 when provided)', async () => {
@@ -196,38 +215,37 @@ function postJson(port, urlPath, bodyObj) {
             assert.equal(pubg.status, 200);
         });
 
-        await run('TopupModal.jsx and payment.js match roblox/robux/robux-code and guard server_id & password', async () => {
+        await run('TopupModal.jsx and payment.js enforce mandatory password for robux-code', async () => {
             const modalSrc = fs.readFileSync(
                 path.join(__dirname, '..', '..', 'thakuri-gaming-frontend', 'src', 'components', 'TopupModal.jsx'),
                 'utf8'
             );
             assert.ok(modalSrc.includes('robux(-code)?'), 'TopupModal.jsx must match robux and robux-code');
-            assert.ok(modalSrc.includes('!isRoblox && game.requires_server_id === 1'), 'TopupModal.jsx must skip server_id validation for Roblox');
-            assert.ok(!modalSrc.includes('account_password'), 'TopupModal.jsx must never include a password field');
+            assert.ok(modalSrc.includes('accountPassword'), 'TopupModal.jsx must collect accountPassword for Robux Code');
+            assert.ok(modalSrc.includes('game.server_id_label'), 'TopupModal.jsx must use dynamic server_id_label');
 
             const paymentSrc = fs.readFileSync(
                 path.join(__dirname, '..', 'routes', 'payment.js'),
                 'utf8'
             );
             assert.ok(paymentSrc.includes('robux(-code)?'), 'payment.js must match robux and robux-code');
-            assert.ok(paymentSrc.includes('!isRoblox && game.requires_server_id'), 'payment.js must skip server_id validation for Roblox');
-            assert.ok(paymentSrc.includes('isRoblox ? null :'), 'payment.js must force server_id and account_password to null for Roblox');
+            assert.ok(paymentSrc.includes('Roblox Password is required for Robux Code.'), 'payment.js must require password for Robux Code');
         });
 
-        await run('POST /api/payment/khalti/initiate enforces Roblox username-only and rejects password', async () => {
-            const rejectPwd = await postJson(port, '/api/payment/khalti/initiate', {
+        await run('POST /api/payment/khalti/initiate enforces mandatory password for robux-code', async () => {
+            const rejectMissing = await postJson(port, '/api/payment/khalti/initiate', {
                 game_id: 'robux-code',
                 package_id: 50,
-                player_id: 'ThakuriGamer99',
-                account_password: 'ShouldBeRejectedPassword'
+                player_id: 'ThakuriGamer99'
             });
-            assert.equal(rejectPwd.status, 400);
-            assert.equal(rejectPwd.body?.success, false);
+            assert.equal(rejectMissing.status, 400);
+            assert.equal(rejectMissing.body?.success, false);
 
             const okRobux = await postJson(port, '/api/payment/khalti/initiate', {
                 game_id: 'robux-code',
                 package_id: 50,
-                player_id: 'ThakuriGamer99'
+                player_id: 'ThakuriGamer99',
+                account_password: 'KhaltiRobuxPassword1'
             });
             assert.equal(okRobux.status, 200);
             assert.equal(okRobux.body?.success, true);

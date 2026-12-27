@@ -11,8 +11,13 @@ const path = require('node:path');
 const mongoose = require('mongoose');
 const { Game, Package, Counter, SupplierSettings, PaymentAccount, User, Order } = require('../database/db');
 
+const DEFAULT_CATALOG_PATHS = [
+  path.resolve(__dirname, '../../backups/pre-sync-guard-2026-12-26_051250/matrix_full_merged.json'),
+  path.resolve('C:\\Users\\user\\.gemini\\antigravity\\brain\\8a98fa2e-8317-460a-a2a0-345a178ba1fd\\scratch\\matrix_full_merged.json')
+];
 const CATALOG_PATH = process.env.MATRIX_CATALOG_JSON
-  || path.resolve('C:\\Users\\user\\.gemini\\antigravity\\brain\\8a98fa2e-8317-460a-a2a0-345a178ba1fd\\scratch\\matrix_full_merged.json');
+  || DEFAULT_CATALOG_PATHS.find(p => fs.existsSync(p))
+  || DEFAULT_CATALOG_PATHS[0];
 
 const PRODUCT_META = {
   'free-fire-diamonds': {
@@ -76,7 +81,9 @@ const PRODUCT_META = {
   'robux-code': {
     category: 'Sandbox / Metaverse',
     currency_name: 'Robux',
-    requires_server_id: 0,
+    requires_server_id: 1,
+    server_id_label: 'Password',
+    server_id_placeholder: 'Enter Roblox Password',
     player_id_label: 'Username',
     player_id_placeholder: 'Enter Roblox Username',
     fallback_image: '/assets/games/roblox.jpg',

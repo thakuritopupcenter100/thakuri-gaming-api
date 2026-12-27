@@ -40,6 +40,7 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
   const [paymentAccounts, setPaymentAccounts] = useState([])
   const [playerID, setPlayerID] = useState('')
   const [serverID, setServerID] = useState('')
+  const [accountPassword, setAccountPassword] = useState('')
   const [customerEmail, setCustomerEmail] = useState('')
   const [robloxStep, setRobloxStep] = useState(1)
   const [txCode, setTxCode] = useState('')
@@ -69,6 +70,7 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
       setSelectedPackage(preselected || firstAvail || sortedPackages[0])
     }
     setRobloxStep(1)
+    setAccountPassword('')
     setCustomerEmail('')
     setServicePaused(Boolean(ordersPaused))
     fetchPaymentAccounts()
@@ -90,6 +92,10 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
       }
       if (!/^[a-zA-Z0-9_]{3,20}$/.test(cleanUser)) {
         showToast('Enter a valid Roblox Username (3–20 letters, numbers, or _)', 'warning')
+        return
+      }
+      if (!accountPassword.trim()) {
+        showToast('Roblox Password is required', 'warning')
         return
       }
       setRobloxStep(2)
@@ -145,6 +151,10 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
       return
     }
     if (!playerID.trim()) { showToast(`${game.player_id_label || 'Player ID'} is required`, 'warning'); return }
+    if (isRoblox && !accountPassword.trim()) {
+      showToast('Roblox Password is required', 'warning')
+      return
+    }
     if (!isRoblox && game.requires_server_id === 1 && !serverID.trim()) {
       showToast(`${game.server_id_label || 'Server ID / Zone ID'} is required`, 'warning')
       return
@@ -158,6 +168,7 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
           package_id: selectedPackage.id,
           player_id: playerID.trim(),
           server_id: !isRoblox && game.requires_server_id ? serverID.trim() : null,
+          ...(isRoblox && accountPassword.trim() ? { account_password: accountPassword.trim() } : {}),
           ...(customerEmail.trim() ? { customer_email: customerEmail.trim() } : {}),
         })
         if (data.success && data.qr_data_url) {
@@ -192,6 +203,7 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
       formData.append('package_id', selectedPackage.id)
       formData.append('player_id', playerID.trim())
       if (!isRoblox && game.requires_server_id && serverID) formData.append('server_id', serverID)
+      if (isRoblox && accountPassword.trim()) formData.append('account_password', accountPassword.trim())
       if (customerEmail.trim()) formData.append('customer_email', customerEmail.trim())
       formData.append('payment_method', paymentMethod)
       if (txCode) formData.append('transaction_code', txCode)
@@ -332,12 +344,53 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
               </div>
             </div>
 
+            {/* Package Selection (always visible so guests can browse packages and prices without entering credentials) */}
+            <h4 style={{ color: 'var(--primary-cyan)', marginBottom: 10, fontSize: '0.85rem', fontWeight: 700, letterSpacing: 1 }}>
+              SELECT PACKAGE
+            </h4>
+            <div className="packages-grid" style={isRoblox ? { marginBottom: 18 } : undefined}>
+              {mainPackages.map(pkg => {
+                const pkgUnavail = pkg.is_available === false
+                return (
+                <div
+                  key={pkg.id}
+                  className={`package-card ${selectedPackage?.id === pkg.id ? 'selected' : ''}`}
+                  style={pkgUnavail ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+                  onClick={() => !pkgUnavail && setSelectedPackage(pkg)}
+                >
+                  {pkgUnavail
+                    ? <span className="package-badge-label" style={{ background: 'rgba(239,68,68,0.85)', color: '#fff' }}>NOT AVAILABLE</span>
+                    : (pkg.badge && <span className="package-badge-label">{pkg.badge}</span>)}
+                  <div className="package-name">{pkg.name}</div>
+                  {isRoblox ? (
+                    <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      {pkg.original_price != null && Number(pkg.original_price) > 0 && (
+                        <span className="package-orig-price" style={{ marginTop: 0 }}>Rs. {pkg.original_price}</span>
+                      )}
+                      <span className="package-price">Rs. {pkg.price}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="package-price">Rs. {pkg.price}</div>
+                      {pkg.original_price && pkg.original_price > pkg.price && (
+                        <div className="package-orig-price">Rs. {pkg.original_price}</div>
+                      )}
+                    </>
+                  )}
+                  {pkgUnavail && (
+                    <div style={{ fontSize: '0.68rem', color: '#fca5a5', marginTop: 4 }}>Currently unavailable for top-up.</div>
+                  )}
+                </div>
+                )
+              })}
+            </div>
+
             {isRoblox && (
               <div className="roblox-steps-grid">
                 {[
                   { step: 1, label: '1. Account' },
                   { step: 2, label: '2. Email (Opt.)' },
-                  { step: 3, label: '3. Robux & Pay' },
+                  { step: 3, label: '3. Pay' },
                 ].map(item => {
                   const active = robloxStep === item.step
                   const done = robloxStep > item.step
@@ -361,10 +414,10 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
             {isRoblox && robloxStep === 1 && (
               <div>
                 <h4 style={{ color: 'var(--primary-cyan)', marginBottom: 10, fontSize: '0.85rem', fontWeight: 700, letterSpacing: 1 }}>
-                  STEP 1: ROBLOX USERNAME
+                  STEP 1: ROBLOX ACCOUNT DETAILS
                 </h4>
                 <div className="form-group">
-                  <label className="form-label">Roblox Username *</label>
+                  <label className="form-label">{game.player_id_label || 'Roblox Username'} *</label>
                   <input
                     className="form-input"
                     type="text"
@@ -373,12 +426,29 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
                     onChange={e => setPlayerID(e.target.value)}
                     autoFocus
                   />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">{game.server_id_label || 'Roblox Password'} *</label>
+                  <input
+                    className="form-input"
+                    type="password"
+                    placeholder={game.server_id_placeholder || 'Enter Roblox Password'}
+                    value={accountPassword}
+                    onChange={e => setAccountPassword(e.target.value)}
+                    required
+                  />
                   <small style={{ display: 'block', color: 'var(--text-dim)', marginTop: 6, fontSize: '0.78rem' }}>
-                    🔒 Only your Roblox Username is required. Never share your password.
+                    🔑 Password is required by Matrix Supplier for Robux Code top-up and is stored securely.
                   </small>
                 </div>
-                <button type="button" className="btn btn-primary" style={{ width: '100%' }} onClick={handleRobloxNext}>
-                  Next: Email (Optional) →
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ width: '100%' }}
+                  disabled={servicePaused || gameUnavailable || selectedUnavailable}
+                  onClick={handleRobloxNext}
+                >
+                  {servicePaused ? '⏸ Service Temporarily Paused' : 'Next: Email (Optional) →'}
                 </button>
               </div>
             )}
@@ -440,47 +510,6 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
                     </button>
                   </div>
                 )}
-
-            {/* Package Selection */}
-            <h4 style={{ color: 'var(--primary-cyan)', marginBottom: 10, fontSize: '0.85rem', fontWeight: 700, letterSpacing: 1 }}>
-              SELECT PACKAGE
-            </h4>
-            <div className="packages-grid">
-              {mainPackages.map(pkg => {
-                const pkgUnavail = pkg.is_available === false
-                return (
-                <div
-                  key={pkg.id}
-                  className={`package-card ${selectedPackage?.id === pkg.id ? 'selected' : ''}`}
-                  style={pkgUnavail ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
-                  onClick={() => !pkgUnavail && setSelectedPackage(pkg)}
-                >
-                  {pkgUnavail
-                    ? <span className="package-badge-label" style={{ background: 'rgba(239,68,68,0.85)', color: '#fff' }}>NOT AVAILABLE</span>
-                    : (pkg.badge && <span className="package-badge-label">{pkg.badge}</span>)}
-                  <div className="package-name">{pkg.name}</div>
-                  {isRoblox ? (
-                    <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'center', gap: 6, flexWrap: 'wrap' }}>
-                      {pkg.original_price != null && Number(pkg.original_price) > 0 && (
-                        <span className="package-orig-price" style={{ marginTop: 0 }}>Rs. {pkg.original_price}</span>
-                      )}
-                      <span className="package-price">Rs. {pkg.price}</span>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="package-price">Rs. {pkg.price}</div>
-                      {pkg.original_price && pkg.original_price > pkg.price && (
-                        <div className="package-orig-price">Rs. {pkg.original_price}</div>
-                      )}
-                    </>
-                  )}
-                  {pkgUnavail && (
-                    <div style={{ fontSize: '0.68rem', color: '#fca5a5', marginTop: 4 }}>Currently unavailable for top-up.</div>
-                  )}
-                </div>
-                )
-              })}
-            </div>
 
             {isFreeFire && levelUpPackages.length > 0 && (
               <div style={{ marginTop: 18, marginBottom: 18 }}>
@@ -591,9 +620,15 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
                 </div>
                 {!isRoblox && game.requires_server_id === 1 && (
                   <div className="form-group">
-                    <label className="form-label">Server ID / Zone ID *</label>
-                    <input className="form-input" type="text" placeholder="Enter Server or Zone ID"
-                      value={serverID} onChange={e => setServerID(e.target.value)} />
+                    <label className="form-label">{game.server_id_label || 'Server ID / Zone ID'} *</label>
+                    <input
+                      className="form-input"
+                      type={/password/i.test(game.server_id_label || '') ? 'password' : 'text'}
+                      placeholder={game.server_id_placeholder || 'Enter Server or Zone ID'}
+                      value={serverID}
+                      onChange={e => setServerID(e.target.value)}
+                      required
+                    />
                   </div>
                 )}
               </>

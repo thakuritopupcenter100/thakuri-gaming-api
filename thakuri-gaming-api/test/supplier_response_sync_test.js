@@ -103,7 +103,7 @@ function reqJson(port, method, urlPath, headers = {}, body = null) {
             return null;
         };
         const res = exec();
-        res.select = () => ({ lean: exec });
+        res.select = () => res;
         res.lean = exec;
         return res;
     };

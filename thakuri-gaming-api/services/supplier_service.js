@@ -2,6 +2,7 @@ const https = require('node:https');
 const http = require('node:http');
 const crypto = require('node:crypto');
 const { SupplierSettings, Order, Package, WebhookEvent, DistributedLock } = require('../database/db');
+const { decryptSecret } = require('../utils/fieldCrypto');
 
 const DEFAULT_MATRIX_BASE_URL = 'https://matrixgamingstore.com/api/v1/reseller';
 const READ_ONLY_MATRIX_ENDPOINTS = new Set(['/profile', '/wallet', '/products']);
@@ -576,17 +577,22 @@ class SupplierService {
         const clientOrderId = order?.supplier_idempotency_key || `thakuri-${order?.id || Date.now()}`;
         const playerData = {};
 
+        const decryptedPassword = order?.account_password ? decryptSecret(order.account_password) : '';
+        const secondFieldValue = (order?.server_id && String(order.server_id).trim())
+            || (decryptedPassword && String(decryptedPassword).trim())
+            || '';
+
         if (playerFields) {
             if (playerFields[0]) {
                 playerData[playerFields[0]] = String(order.player_id || '').trim();
             }
-            if (playerFields[1] && order.server_id) {
-                playerData[playerFields[1]] = String(order.server_id).trim();
+            if (playerFields[1] && secondFieldValue) {
+                playerData[playerFields[1]] = secondFieldValue;
             }
         } else {
             playerData.player_id = String(order.player_id || '').trim();
-            if (order.server_id) {
-                playerData.server_id = String(order.server_id).trim();
+            if (secondFieldValue) {
+                playerData.server_id = secondFieldValue;
             }
         }
 

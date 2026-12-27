@@ -15,6 +15,7 @@ const {
 const { broadcastOrderUpdate } = require('../services/ws_service');
 const { stripInternalOrderFields } = require('../utils/orderSanitizer');
 const { getPackageAvailability } = require('../utils/packageAvailability');
+const { encryptSecret } = require('../utils/fieldCrypto');
 
 // Get active payment methods and accounts for checkout (only the 3 Personal QR methods)
 router.get('/accounts', async (req, res) => {
@@ -196,11 +197,12 @@ router.post('/khalti/initiate', authMiddleware, async (req, res) => {
         }
 
         const isRoblox = /^(roblox|robux(-code)?)$/i.test(String(game.slug || '').trim()) || /roblox|robux/i.test(String(game.name || ''));
+        const resolvedPassword = String(account_password || (isRoblox ? server_id : '') || '').trim();
 
-        if (isRoblox && account_password && String(account_password).trim() !== '') {
+        if (isRoblox && !resolvedPassword) {
             return res.status(400).json({
                 success: false,
-                error: 'Roblox orders do not accept or require a password. Please enter only your Roblox Username.'
+                error: 'Roblox Password is required for Robux Code.'
             });
         }
 
@@ -249,7 +251,7 @@ router.post('/khalti/initiate', authMiddleware, async (req, res) => {
             paid_amount: null,
             player_id: String(player_id).trim(),
             server_id: isRoblox ? null : (server_id ? String(server_id).trim() : null),
-            account_password: isRoblox ? null : (account_password && String(account_password).trim() ? String(account_password).trim() : null),
+            account_password: resolvedPassword ? encryptSecret(resolvedPassword) : null,
             payment_method: 'khalti',
             payment_verified: 'unverified',
             status: 'pending'
