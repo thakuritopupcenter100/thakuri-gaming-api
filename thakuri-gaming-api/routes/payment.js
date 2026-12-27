@@ -372,25 +372,28 @@ router.post('/khalti/verify', async (req, res) => {
         order.updated_at = new Date();
         await order.save();
 
+        let autoDispatchResult = null;
         if (!order.supplier_order_id && order.status !== 'on_hold') {
-            try {
-                if (await supplierService.isAutoDispatchEnabled()) {
-                    await supplierService.dispatchOrder(order);
-                }
-            } catch (dispatchErr) {
-                console.error('Khalti post-verification auto dispatch error:', dispatchErr);
-            }
+            autoDispatchResult = await supplierService.runAutoDispatchAfterVerification(order, 'Khalti verify');
         }
 
         const finalOrder = await Order.findOne({ id: order.id }).lean();
         broadcastOrderUpdate(finalOrder);
 
+        const dispatchError = autoDispatchResult && !autoDispatchResult.success
+            ? (autoDispatchResult.message || 'Auto-dispatch failed.')
+            : null;
+
         return res.json({
             success: true,
             verified: true,
             auto_verification_supported: true,
+            ...(autoDispatchResult ? { auto_dispatch_result: autoDispatchResult } : {}),
+            ...(dispatchError ? { dispatch_error: dispatchError } : {}),
             order: stripInternalOrderFields(finalOrder),
-            message: 'Khalti payment verified automatically!'
+            message: dispatchError
+                ? `Khalti payment verified automatically, but auto-dispatch failed: ${dispatchError}`
+                : 'Khalti payment verified automatically!'
         });
     } catch (err) {
         console.error('Khalti verify error:', err);

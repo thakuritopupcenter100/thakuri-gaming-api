@@ -356,24 +356,27 @@ router.put('/orders/:id/verify-payment', async (req, res) => {
             }
         }
 
+        let autoDispatchResult = null;
         if (action === 'verify' && !order.supplier_order_id && order.status !== 'on_hold') {
-            try {
-                if (await supplierService.isAutoDispatchEnabled()) {
-                    await supplierService.dispatchOrder(order);
-                }
-            } catch (dispatchErr) {
-                console.error('Post-verification auto dispatch error:', dispatchErr);
-            }
+            autoDispatchResult = await supplierService.runAutoDispatchAfterVerification(order, 'Admin verify');
         }
 
         const finalOrder = await Order.findOne({ id: order.id }).lean();
         broadcastOrderUpdate(finalOrder);
 
+        const dispatchError = autoDispatchResult && !autoDispatchResult.success
+            ? (autoDispatchResult.message || 'Auto-dispatch failed.')
+            : null;
+
         res.json({
             success: true,
             message: action === 'verify'
-                ? `Payment verified for Order #${order.id}!`
+                ? (dispatchError
+                    ? `Payment verified for Order #${order.id}, but auto-dispatch failed: ${dispatchError}`
+                    : `Payment verified for Order #${order.id}!`)
                 : `Payment rejected and Order #${order.id} cancelled.`,
+            ...(autoDispatchResult ? { auto_dispatch_result: autoDispatchResult } : {}),
+            ...(dispatchError ? { dispatch_error: dispatchError } : {}),
             order: finalOrder
         });
     } catch (err) {

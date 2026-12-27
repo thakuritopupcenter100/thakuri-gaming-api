@@ -372,12 +372,34 @@ async function run() {
             for (const u of badUrls) {
                 assert.throws(() => validateReadOnlyMatrixUrl(u, '/wallet'), `Should block bad base URL: ${u}`);
             }
-            const badEndpoints = ['/orders', '/order', '/orders/1', '/profile?x=1', '/../admin', '/wallet/', 'POST /orders'];
+            const badEndpoints = [
+                '/orders',
+                '/order',
+                '/orders/1',
+                '/profile?x=1',
+                '/profile?page=2',
+                '/wallet?page=1',
+                '/products?page=0',
+                '/products?page=-1',
+                '/products?page=02',
+                '/products?page=abc',
+                '/products?page=2&extra=1',
+                '/products?foo=bar',
+                '/products?page=2#frag',
+                '/../admin',
+                '/wallet/',
+                'POST /orders'
+            ];
             for (const ep of badEndpoints) {
                 assert.throws(() => validateReadOnlyMatrixUrl('https://matrixgamingstore.com/api/v1/reseller', ep), `Should block endpoint: ${ep}`);
             }
+            const validPaginated = ['/products?page=1', '/products?page=2', '/products?page=15'];
+            for (const ep of validPaginated) {
+                const parsedTarget = validateReadOnlyMatrixUrl('https://matrixgamingstore.com/api/v1/reseller', ep);
+                assert.strictEqual(parsedTarget.toString(), `https://matrixgamingstore.com/api/v1/reseller${ep}`);
+            }
 
-            // J4: Stub _makeRequest and verify GET /profile, /wallet, /products use ONLY MATRIX_LIVE_API_KEY
+            // J4: Stub _makeRequest and verify GET /profile, /wallet, /products (including page=2 pagination) use ONLY MATRIX_LIVE_API_KEY
             process.env.MATRIX_LIVE_API_KEY = FAKE_LIVE_KEY;
             delete process.env.MATRIX_API_KEY;
             supplierService._makeRequest = async (url, options, postData) => {
@@ -388,7 +410,10 @@ async function run() {
                 if (url.pathname.endsWith('/wallet')) {
                     return { ok: true, statusCode: 200, data: { data: { currency: 'NPR', available_paisa: 20000, reserved_paisa: 0 } } };
                 }
-                return { ok: true, statusCode: 200, data: { data: [{ id: 35, name: 'WEEKLY MEMBERSHIP', price_paisa: 19500 }] } };
+                if (url.search === '?page=2') {
+                    return { ok: true, statusCode: 200, data: { last_page: 2, data: [{ id: 35, name: 'WEEKLY MEMBERSHIP', price_paisa: 19500 }] } };
+                }
+                return { ok: true, statusCode: 200, data: { last_page: 2, data: [{ id: 44, name: '240 Diamonds', price_paisa: 20000 }] } };
             };
 
             const roProf = await supplierService.getProfile();
@@ -399,8 +424,8 @@ async function run() {
             assert.strictEqual(roWallet.success, true);
             assert.strictEqual(roWallet.balance, 200);
             assert.strictEqual(roProducts.success, true);
-            assert.strictEqual(roProducts.products.length, 1);
-            assert.strictEqual(captured.length, 3);
+            assert.strictEqual(roProducts.products.length, 2);
+            assert.strictEqual(captured.length, 4);
             for (const c of captured) {
                 assert.strictEqual(c.method, 'GET');
                 assert.strictEqual(c.auth, `Bearer ${FAKE_LIVE_KEY}`);

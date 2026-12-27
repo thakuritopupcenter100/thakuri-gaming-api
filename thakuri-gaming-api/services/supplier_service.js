@@ -49,7 +49,19 @@ function normalizeBaseUrl(rawUrl) {
 }
 
 function validateReadOnlyMatrixUrl(rawBaseUrl, endpoint) {
-    if (typeof endpoint !== 'string' || !READ_ONLY_MATRIX_ENDPOINTS.has(endpoint)) {
+    if (typeof endpoint !== 'string') {
+        throw new Error('Unauthorized read-only Matrix endpoint.');
+    }
+
+    let expectedPath = '';
+    let expectedSearch = '';
+    const paginatedProductsMatch = endpoint.match(/^\/products\?page=([1-9]\d*)$/);
+    if (READ_ONLY_MATRIX_ENDPOINTS.has(endpoint)) {
+        expectedPath = endpoint;
+    } else if (paginatedProductsMatch) {
+        expectedPath = '/products';
+        expectedSearch = `?page=${paginatedProductsMatch[1]}`;
+    } else {
         throw new Error('Unauthorized read-only Matrix endpoint.');
     }
 
@@ -69,11 +81,11 @@ function validateReadOnlyMatrixUrl(rawBaseUrl, endpoint) {
         throw new Error('Unexpected MATRIX_BASE_URL path.');
     }
 
-    const target = new URL(`${base.origin}${basePath}${endpoint}`);
+    const target = new URL(`${base.origin}${basePath}${expectedPath}${expectedSearch}`);
     if (
         target.origin !== ALLOWED_MATRIX_ORIGIN ||
-        target.pathname !== `${basePath}${endpoint}` ||
-        target.search ||
+        target.pathname !== `${basePath}${expectedPath}` ||
+        target.search !== expectedSearch ||
         target.hash
     ) {
         throw new Error('Constructed Matrix URL failed safety validation.');
@@ -232,6 +244,56 @@ class SupplierService {
         if (!cfg.autoDispatch) return false;
         const settings = await this.getSettings();
         return Boolean(settings && Number(settings.auto_dispatch) === 1);
+    }
+
+    /**
+     * Run auto-dispatch after payment verification and persist/log any failure reason.
+     */
+    async runAutoDispatchAfterVerification(order, contextLabel = 'Post-verification') {
+        if (!order || order.supplier_order_id || order.status === 'on_hold') {
+            return null;
+        }
+        try {
+            if (!(await this.isAutoDispatchEnabled())) {
+                return null;
+            }
+            const result = await this.dispatchOrder(order);
+            if (result && !result.success) {
+                const failReason = result.message || 'Auto-dispatch failed.';
+                console.error(`${contextLabel} auto dispatch failed for Order #${order.id}:`, failReason);
+                await Order.updateOne(
+                    {
+                        id: order.id,
+                        $or: [{ supplier_order_id: null }, { supplier_order_id: '' }, { supplier_order_id: { $exists: false } }]
+                    },
+                    {
+                        $set: {
+                            supplier_failure_reason: failReason,
+                            supplier_last_checked_at: new Date(),
+                            updated_at: new Date()
+                        }
+                    }
+                ).catch(() => {});
+            }
+            return result;
+        } catch (dispatchErr) {
+            const failReason = dispatchErr.message || 'Auto-dispatch error.';
+            console.error(`${contextLabel} auto dispatch error for Order #${order.id}:`, dispatchErr);
+            await Order.updateOne(
+                {
+                    id: order.id,
+                    $or: [{ supplier_order_id: null }, { supplier_order_id: '' }, { supplier_order_id: { $exists: false } }]
+                },
+                {
+                    $set: {
+                        supplier_failure_reason: failReason,
+                        supplier_last_checked_at: new Date(),
+                        updated_at: new Date()
+                    }
+                }
+            ).catch(() => {});
+            return { success: false, code: 'AUTO_DISPATCH_ERROR', message: failReason };
+        }
     }
 
     async getSettings() {
