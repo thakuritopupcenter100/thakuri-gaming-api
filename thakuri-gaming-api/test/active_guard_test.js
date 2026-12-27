@@ -7,6 +7,7 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'isolated_test_jwt_secret_at_
 process.env.KHALTI_SECRET_KEY = 'isolated_dummy_khalti_key';
 
 const { Game, Package, Order, SiteSettings } = require('../database/db');
+const { generateToken } = require('../services/auth_service');
 const paymentVerificationService = require('../services/payment_verification_service');
 paymentVerificationService.initiateKhaltiPayment = async ({ order }) => ({
     supported: true,
@@ -42,6 +43,7 @@ function matchDoc(doc, query) {
 }
 
 function postJson(port, urlPath, body) {
+    const token = generateToken({ id: 99, role: 'user', name: 'Test User', email: 'test@example.com' });
     return new Promise((resolve, reject) => {
         const payload = JSON.stringify(body);
         const req = http.request({
@@ -50,6 +52,7 @@ function postJson(port, urlPath, body) {
             path: urlPath,
             method: 'POST',
             headers: {
+                'Authorization': `Bearer ${token}`,
                 'Content-Type': 'application/json',
                 'Content-Length': Buffer.byteLength(payload)
             }

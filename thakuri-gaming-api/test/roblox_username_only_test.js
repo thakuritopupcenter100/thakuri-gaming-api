@@ -15,6 +15,7 @@ process.env.MATRIX_TEST_API_KEY = 'matrix_rsl_test_isolated_dummy';
 process.env.KHALTI_SECRET_KEY = 'isolated_dummy_khalti_key';
 
 const { Game, Package, Order, SiteSettings } = require('../database/db');
+const { generateToken } = require('../services/auth_service');
 const paymentVerificationService = require('../services/payment_verification_service');
 paymentVerificationService.initiateKhaltiPayment = async ({ order }) => ({
     supported: true,
@@ -27,6 +28,7 @@ const ordersRouter = require('../routes/orders');
 const paymentRouter = require('../routes/payment');
 
 function postJson(port, urlPath, bodyObj) {
+    const token = generateToken({ id: 99, role: 'user', name: 'Test User', email: 'test@example.com' });
     return new Promise((resolve, reject) => {
         const payload = JSON.stringify(bodyObj);
         const req = http.request({
@@ -35,6 +37,7 @@ function postJson(port, urlPath, bodyObj) {
             path: urlPath,
             method: 'POST',
             headers: {
+                'Authorization': `Bearer ${token}`,
                 'Content-Type': 'application/json',
                 'Content-Length': Buffer.byteLength(payload)
             }

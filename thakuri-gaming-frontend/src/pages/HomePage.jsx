@@ -84,6 +84,7 @@ export default function HomePage() {
   const [ordersPaused, setOrdersPaused] = useState(false)
   const [authModal, setAuthModal] = useState(null) // 'login' | 'register' | null
   const [topupGame, setTopupGame] = useState(null)
+  const [pendingTopupGame, setPendingTopupGame] = useState(null)
   const [showProfile, setShowProfile] = useState(false)
   const [showTrackOrder, setShowTrackOrder] = useState(false)
   const [siteInfo, setSiteInfo] = useState(null)
@@ -581,8 +582,33 @@ export default function HomePage() {
       )}
 
       {/* Modals */}
-      {authModal && <AuthModal mode={authModal} onClose={() => setAuthModal(null)} />}
-      {topupGame && <TopupModal game={topupGame} ordersPaused={ordersPaused} onClose={() => setTopupGame(null)} />}
+      {authModal && (
+        <AuthModal
+          mode={authModal}
+          onClose={() => setAuthModal(null)}
+          onSuccess={() => {
+            if (pendingTopupGame) {
+              setTopupGame(pendingTopupGame)
+              setPendingTopupGame(null)
+            }
+          }}
+        />
+      )}
+      {topupGame && (
+        <TopupModal
+          game={topupGame}
+          ordersPaused={ordersPaused}
+          onClose={() => setTopupGame(null)}
+          onRequireAuth={(mode = 'register', packageId = null) => {
+            setPendingTopupGame({
+              ...topupGame,
+              ...(packageId ? { initialPackageId: packageId } : {}),
+            })
+            setTopupGame(null)
+            setAuthModal(mode)
+          }}
+        />
+      )}
       {showProfile && (
         <UserProfileModal
           ordersOnly={showProfile === 'orders'}

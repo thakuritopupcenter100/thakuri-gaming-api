@@ -38,8 +38,8 @@ const upload = multer({
     }
 });
 
-// Create New Top-up Order
-router.post('/', orderSubmitLimiter, optionalAuthMiddleware, upload.single('screenshot'), async (req, res) => {
+// Create New Top-up Order (Authenticated customers only)
+router.post('/', orderSubmitLimiter, authMiddleware, upload.single('screenshot'), async (req, res) => {
     try {
         // Block new orders when Admin has paused all games
         const siteSettings = await SiteSettings.findOne({ id: 1 }).lean();
@@ -120,10 +120,10 @@ router.post('/', orderSubmitLimiter, optionalAuthMiddleware, upload.single('scre
             });
         }
 
-        const userId = req.user ? req.user.id : null;
-        let userName = customer_name || (req.user ? req.user.name : 'Guest Customer');
-        let userPhone = customer_phone || (req.user ? req.user.phone : '');
-        let userEmail = customer_email || (req.user ? req.user.email : '');
+        const userId = req.user.id;
+        let userName = customer_name || req.user.name || 'Customer';
+        let userPhone = customer_phone || req.user.phone || '';
+        let userEmail = customer_email || req.user.email || '';
 
         const normalizedMethod = normalizePaymentMethod(payment_method);
         if (!normalizedMethod) {

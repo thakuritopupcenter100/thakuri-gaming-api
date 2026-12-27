@@ -142,10 +142,11 @@ function requestJson(port, method, urlPath, headers = {}, body = null) {
         }
 
         // 2. All 20 blocked packages (MLBB 14 + PUBG 6) are rejected by POST /api/orders AND POST /api/payment/khalti/initiate
+        const userToken = generateToken({ id: 99, name: 'Test User', role: 'user', email: 'test@example.com' });
         const blockedPkgs = pkgDocs.filter(p => p.game_id === 4 || p.game_id === 5);
         assert.equal(blockedPkgs.length, 20);
         for (const p of blockedPkgs) {
-            const oRes = await requestJson(port, 'POST', '/api/orders', { 'X-Forwarded-For': `10.10.0.${p.id}` }, {
+            const oRes = await requestJson(port, 'POST', '/api/orders', { Authorization: `Bearer ${userToken}`, 'X-Forwarded-For': `10.10.0.${p.id}` }, {
                 game_id: p.game_id,
                 package_id: p.id,
                 player_id: '12345678',
@@ -157,7 +158,7 @@ function requestJson(port, method, urlPath, headers = {}, body = null) {
             assert.equal(oRes.body.unavailable, true);
             assert.equal(oRes.body.error, 'Currently unavailable for top-up.');
 
-            const kRes = await requestJson(port, 'POST', '/api/payment/khalti/initiate', {}, {
+            const kRes = await requestJson(port, 'POST', '/api/payment/khalti/initiate', { Authorization: `Bearer ${userToken}` }, {
                 game_id: p.game_id,
                 package_id: p.id,
                 player_id: '12345678',
@@ -172,7 +173,7 @@ function requestJson(port, method, urlPath, headers = {}, body = null) {
         assert.equal(availPkgs.length, 46);
         for (const p of availPkgs) {
             const game = gameDocs.find(g => g.id === p.game_id);
-            const oRes = await requestJson(port, 'POST', '/api/orders', { 'X-Forwarded-For': `10.20.0.${p.id}` }, {
+            const oRes = await requestJson(port, 'POST', '/api/orders', { Authorization: `Bearer ${userToken}`, 'X-Forwarded-For': `10.20.0.${p.id}` }, {
                 game_id: p.game_id,
                 package_id: p.id,
                 player_id: 'ThakuriTester1',

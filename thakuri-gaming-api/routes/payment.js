@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const QRCode = require('qrcode');
 const { PaymentAccount, Order, Game, Package, SiteSettings } = require('../database/db');
-const { optionalAuthMiddleware } = require('../services/auth_service');
+const { authMiddleware } = require('../services/auth_service');
 const supplierService = require('../services/supplier_service');
 const {
     ALLOWED_PAYMENT_METHODS,
@@ -45,8 +45,8 @@ router.get('/accounts', async (req, res) => {
     }
 });
 
-// Payment Verification Endpoint (Only verifies via authorized Merchant API; never fakes Personal QR verification)
-router.post('/verify', async (req, res) => {
+// Payment Verification Endpoint (Authenticated users only; only verifies via authorized Merchant API)
+router.post('/verify', authMiddleware, async (req, res) => {
     try {
         const { method, transaction_code, order_id, pidx } = req.body || {};
 
@@ -85,6 +85,13 @@ router.post('/verify', async (req, res) => {
                 success: false,
                 verified: false,
                 error: 'Order not found.'
+            });
+        }
+        if (order && req.user.role !== 'admin' && order.user_id && Number(order.user_id) !== Number(req.user.id)) {
+            return res.status(403).json({
+                success: false,
+                verified: false,
+                error: 'You are not authorized to verify this order.'
             });
         }
 
@@ -138,8 +145,8 @@ router.post('/verify', async (req, res) => {
     }
 });
 
-// Initiate Official Khalti ePayment v2 Dynamic QR / Payment Session
-router.post('/khalti/initiate', optionalAuthMiddleware, async (req, res) => {
+// Initiate Official Khalti ePayment v2 Dynamic QR / Payment Session (Authenticated customers only)
+router.post('/khalti/initiate', authMiddleware, async (req, res) => {
     try {
         // Block new orders when Admin has paused all games
         const siteSettings = await SiteSettings.findOne({ id: 1 }).lean();
@@ -224,14 +231,14 @@ router.post('/khalti/initiate', optionalAuthMiddleware, async (req, res) => {
 
         const exactAmount = Number(pkg.price);
         const orderId = `TK-${Math.floor(100000 + Math.random() * 900000)}`;
-        const userId = req.user ? req.user.id : null;
+        const userId = req.user.id;
 
         const newOrder = await Order.create({
             id: orderId,
             user_id: userId,
-            user_name: customer_name || (req.user ? req.user.name : 'Guest Customer'),
-            user_phone: customer_phone || (req.user ? req.user.phone : ''),
-            user_email: customer_email || (req.user ? req.user.email : ''),
+            user_name: customer_name || req.user.name || 'Customer',
+            user_phone: customer_phone || req.user.phone || '',
+            user_email: customer_email || req.user.email || '',
             game_id: game.id,
             game_name: game.name,
             package_id: pkg.id,
@@ -294,8 +301,8 @@ router.post('/khalti/initiate', optionalAuthMiddleware, async (req, res) => {
     }
 });
 
-// Verify Official Khalti ePayment v2 Session
-router.post('/khalti/verify', async (req, res) => {
+// Verify Official Khalti ePayment v2 Session (Authenticated users only)
+router.post('/khalti/verify', authMiddleware, async (req, res) => {
     try {
         const { order_id, pidx } = req.body || {};
         if (!order_id && !pidx) {
@@ -307,6 +314,9 @@ router.post('/khalti/verify', async (req, res) => {
         );
         if (!order) {
             return res.status(404).json({ success: false, verified: false, error: 'Order not found.' });
+        }
+        if (req.user.role !== 'admin' && order.user_id && Number(order.user_id) !== Number(req.user.id)) {
+            return res.status(403).json({ success: false, verified: false, error: 'You are not authorized to verify this order.' });
         }
 
         if (order.payment_verified === 'verified') {

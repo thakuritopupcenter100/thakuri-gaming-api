@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useAuth } from '../context/AuthContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
 import { paymentAPI, ordersAPI, siteAPI } from '../services/api.js'
 import { getGameLogo } from '../utils/gameLogos.js'
@@ -31,7 +32,8 @@ const PAYMENT_METHODS = [
   },
 ]
 
-export default function TopupModal({ game, ordersPaused = false, onClose }) {
+export default function TopupModal({ game, ordersPaused = false, onClose, onRequireAuth }) {
+  const { currentUser } = useAuth()
   const [servicePaused, setServicePaused] = useState(Boolean(ordersPaused))
   const [selectedPackage, setSelectedPackage] = useState(null)
   const [paymentMethod, setPaymentMethod] = useState('esewa')
@@ -128,6 +130,11 @@ export default function TopupModal({ game, ordersPaused = false, onClose }) {
 
   async function handleSubmit(e) {
     e.preventDefault()
+    if (!currentUser) {
+      showToast('Please register or login to continue your top-up order.', 'warning')
+      onRequireAuth?.('register', selectedPackage?.id)
+      return
+    }
     if (!selectedPackage) { showToast('Please select a package', 'warning'); return }
     if (gameUnavailable || selectedUnavailable) {
       showToast('Currently unavailable for top-up.', 'error')
@@ -764,11 +771,13 @@ export default function TopupModal({ game, ordersPaused = false, onClose }) {
                     style={{ flex: '1 1 220px', minWidth: 0 }}
                     disabled={submitting || gameUnavailable || selectedUnavailable}
                   >
-                    {submitting
-                      ? (isKhaltiDynamic ? '⏳ Khalti QR बन्दैछ...' : '⏳ पेमेन्ट पठाउँदैछ...')
-                      : isKhaltiDynamic
-                        ? `🟣 Khalti Dynamic QR बनाउनुहोस् — NPR ${selectedPackage?.price ?? '—'}`
-                        : `⚡ पेमेन्ट पठाउनुहोस् — NPR ${selectedPackage?.price ?? '—'}`}
+                    {!currentUser
+                      ? `🔒 Register / Login to Top-Up — NPR ${selectedPackage?.price ?? '—'}`
+                      : submitting
+                        ? (isKhaltiDynamic ? '⏳ Khalti QR बन्दैछ...' : '⏳ पेमेन्ट पठाउँदैछ...')
+                        : isKhaltiDynamic
+                          ? `🟣 Khalti Dynamic QR बनाउनुहोस् — NPR ${selectedPackage?.price ?? '—'}`
+                          : `⚡ पेमेन्ट पठाउनुहोस् — NPR ${selectedPackage?.price ?? '—'}`}
                   </button>
                 </div>
               </>

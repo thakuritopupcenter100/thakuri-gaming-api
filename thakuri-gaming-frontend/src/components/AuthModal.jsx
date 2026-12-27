@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
 
-export default function AuthModal({ mode: initialMode, onClose }) {
+export default function AuthModal({ mode: initialMode, onClose, onSuccess }) {
   const [mode, setMode] = useState(initialMode)
   const [loading, setLoading] = useState(false)
   const { login, register } = useAuth()
@@ -26,6 +26,7 @@ export default function AuthModal({ mode: initialMode, onClose }) {
     setLoading(false)
     if (data.success) {
       showToast(`Welcome back, ${data.user.name}!`, 'success')
+      onSuccess?.(data.user)
       onClose()
     } else {
       showToast(data.error || 'Login failed', 'error')
@@ -43,6 +44,7 @@ export default function AuthModal({ mode: initialMode, onClose }) {
     setLoading(false)
     if (data.success) {
       showToast('Account created! Welcome 🎮', 'success')
+      onSuccess?.(data.user)
       onClose()
     } else {
       showToast(data.error || 'Registration failed', 'error')
