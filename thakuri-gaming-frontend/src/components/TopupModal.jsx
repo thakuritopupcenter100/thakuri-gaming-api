@@ -130,6 +130,10 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
 
   async function handleSubmit(e) {
     e.preventDefault()
+    if (servicePaused) {
+      showToast('Service Temporarily Paused. New orders are temporarily unavailable.', 'warning')
+      return
+    }
     if (!currentUser) {
       showToast('Please register or login to continue your top-up order.', 'warning')
       onRequireAuth?.('register', selectedPackage?.id)
@@ -253,18 +257,7 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
       <div className="modal-box" role="dialog" aria-modal="true" style={{ maxWidth: 580 }}>
         <button type="button" className="modal-close" aria-label="Close modal" onClick={onClose}>&times;</button>
 
-        {servicePaused ? (
-          <div style={{ textAlign: 'center', padding: '28px 10px' }}>
-            <div style={{ fontSize: '3rem', marginBottom: 14 }}>⏸️</div>
-            <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.6rem', marginBottom: 10, color: '#fca5a5' }}>
-              Service Temporarily Paused
-            </h2>
-            <p style={{ color: 'var(--text-muted)', marginBottom: 22 }}>
-              New orders for all games are temporarily paused. Existing orders are unaffected. Please check back soon.
-            </p>
-            <button type="button" className="btn btn-outline" onClick={onClose}>Close</button>
-          </div>
-        ) : gameUnavailable ? (
+        {gameUnavailable ? (
           <div style={{ textAlign: 'center', padding: '28px 10px' }}>
             <div style={{ fontSize: '2.6rem', marginBottom: 12 }}>🚫</div>
             <div style={{ display: 'inline-block', padding: '4px 12px', borderRadius: 999, background: 'rgba(239,68,68,0.16)', border: '1px solid rgba(239,68,68,0.45)', color: '#fca5a5', fontSize: '0.78rem', fontWeight: 800, letterSpacing: 1, marginBottom: 10 }}>
@@ -313,6 +306,22 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
           </div>
         ) : (
           <form onSubmit={handleSubmit}>
+            {servicePaused && (
+              <div
+                style={{
+                  marginBottom: 14,
+                  padding: '10px 14px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'rgba(239, 68, 68, 0.12)',
+                  border: '1px solid rgba(239, 68, 68, 0.45)',
+                  color: '#fecaca',
+                  fontSize: '0.86rem',
+                  fontWeight: 600,
+                }}
+              >
+                ⏸ Service Temporarily Paused — You can view packages and prices, but new order submissions are temporarily paused.
+              </div>
+            )}
             {/* Game Header */}
             <div className="modal-game-header">
               <img src={getGameLogo(game)} alt={game.name}
@@ -769,15 +778,17 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
                     type="submit"
                     className="btn btn-primary submit-payment-btn"
                     style={{ flex: '1 1 220px', minWidth: 0 }}
-                    disabled={submitting || gameUnavailable || selectedUnavailable}
+                    disabled={submitting || servicePaused || gameUnavailable || selectedUnavailable}
                   >
-                    {!currentUser
-                      ? `🔒 Register / Login to Top-Up — NPR ${selectedPackage?.price ?? '—'}`
-                      : submitting
-                        ? (isKhaltiDynamic ? '⏳ Khalti QR बन्दैछ...' : '⏳ पेमेन्ट पठाउँदैछ...')
-                        : isKhaltiDynamic
-                          ? `🟣 Khalti Dynamic QR बनाउनुहोस् — NPR ${selectedPackage?.price ?? '—'}`
-                          : `⚡ पेमेन्ट पठाउनुहोस् — NPR ${selectedPackage?.price ?? '—'}`}
+                    {servicePaused
+                      ? '⏸ Service Temporarily Paused'
+                      : !currentUser
+                        ? `🔒 Register / Login to Top-Up — NPR ${selectedPackage?.price ?? '—'}`
+                        : submitting
+                          ? (isKhaltiDynamic ? '⏳ Khalti QR बन्दैछ...' : '⏳ पेमेन्ट पठाउँदैछ...')
+                          : isKhaltiDynamic
+                            ? `🟣 Khalti Dynamic QR बनाउनुहोस् — NPR ${selectedPackage?.price ?? '—'}`
+                            : `⚡ पेमेन्ट पठाउनुहोस् — NPR ${selectedPackage?.price ?? '—'}`}
                   </button>
                 </div>
               </>
