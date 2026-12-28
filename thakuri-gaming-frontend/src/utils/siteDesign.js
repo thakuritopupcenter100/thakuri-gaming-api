@@ -207,6 +207,45 @@ export function mergeSiteDesign(raw) {
   return { ...DEFAULT_SITE_DESIGN, ...raw }
 }
 
+/**
+ * Normalizes legacy customer-facing brand names returned by /api/info
+ * without altering social handles or Production DB records.
+ */
+export function normalizeCustomerBrandText(value) {
+  if (typeof value !== 'string' || !value) return value
+  return value
+    .replace(/THAKURI\s*TOP\s*-?\s*UP\s*CENTER\s*100/gi, 'THAKURI GAMING STORE')
+    .replace(/THAKURI\s*TOP\s*-?\s*UP\s*CENTER/gi, 'THAKURI GAMING STORE')
+    .replace(/thakuri\s*top\s*-?\s*up/gi, match =>
+      match === match.toLowerCase() ? 'thakuri gaming store' : 'THAKURI GAMING STORE'
+    )
+}
+
+/**
+ * Merges and normalizes customer-facing website_design fields from /api/info.
+ */
+export function normalizeCustomerSiteDesign(raw) {
+  const merged = mergeSiteDesign(raw)
+  const hadLegacyHeroMain = /THAKURI\s*TOP\s*-?\s*UP\s*CENTER/i.test(merged.hero_main_text || '')
+  return {
+    ...merged,
+    logo_text: normalizeCustomerBrandText(merged.logo_text),
+    hero_top_text: normalizeCustomerBrandText(merged.hero_top_text),
+    hero_main_text: normalizeCustomerBrandText(merged.hero_main_text),
+    hero_highlight_text: hadLegacyHeroMain && String(merged.hero_highlight_text || '').trim() === '100'
+      ? ''
+      : normalizeCustomerBrandText(merged.hero_highlight_text),
+    hero_desc_text: normalizeCustomerBrandText(merged.hero_desc_text),
+    why_title: normalizeCustomerBrandText(merged.why_title),
+    strip_text: normalizeCustomerBrandText(merged.strip_text),
+    notice_bar_text: normalizeCustomerBrandText(merged.notice_bar_text),
+    notice_card_title: normalizeCustomerBrandText(merged.notice_card_title),
+    notice_card_text: normalizeCustomerBrandText(merged.notice_card_text),
+    footer_desc: normalizeCustomerBrandText(merged.footer_desc),
+    footer_copyright: normalizeCustomerBrandText(merged.footer_copyright),
+  }
+}
+
 export function hexToRgba(hex, alpha = 1) {
   if (typeof hex !== 'string') return `rgba(18, 22, 36, ${alpha})`
   const clean = hex.trim().replace('#', '')

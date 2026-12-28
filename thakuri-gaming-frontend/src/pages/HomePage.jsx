@@ -13,6 +13,8 @@ import { createOrderSocket } from '../utils/wsClient.js'
 import {
   DEFAULT_SITE_DESIGN,
   mergeSiteDesign,
+  normalizeCustomerBrandText,
+  normalizeCustomerSiteDesign,
   getDesignCssVars,
   getBackgroundCss,
   getBannerInlineStyle,
@@ -150,9 +152,13 @@ export default function HomePage() {
       const res = await fetch('/api/info', { cache: 'no-store' })
       const data = await res.json()
       if (data && data.success) {
-        setSiteInfo(data)
+        setSiteInfo({
+          ...data,
+          site_name: normalizeCustomerBrandText(data.site_name),
+          announcement: normalizeCustomerBrandText(data.announcement),
+        })
         if (data.website_design) {
-          setSiteDesign(mergeSiteDesign(data.website_design))
+          setSiteDesign(normalizeCustomerSiteDesign(data.website_design))
         }
       }
     } catch {}
