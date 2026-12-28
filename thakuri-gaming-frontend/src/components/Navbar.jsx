@@ -61,7 +61,7 @@ export default function Navbar({ onOpenAuth, onOpenProfile, onOpenOrders, onOpen
                 💬 WhatsApp Support (24/7): <strong>{whatsappNumber}</strong> — Chat Now
               </a>
               <a href={`https://facebook.com/${facebookHandle}`} target="_blank" rel="noreferrer">
-                🔵 FB: <strong>{facebookHandle}</strong>
+                🔵 FB: <strong>THAKURI GAMING STORE</strong>
               </a>
             </div>
           </div>
@@ -71,18 +71,18 @@ export default function Navbar({ onOpenAuth, onOpenProfile, onOpenOrders, onOpen
       {/* Navbar */}
       <header className="navbar" style={{ background: hexToRgba(d.navbar_bg_color, 0.96) }}>
         <div className="container nav-wrapper">
-          <a href="/" className="brand-logo" aria-label="THAKURI TOPUP CENTER100 Home" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <a href="/" className="brand-logo" aria-label="THAKURI GAMING STORE Home" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {!logoError && (
               <img
                 src={logoSrc}
-                alt="THAKURI TOPUP CENTER100"
+                alt="THAKURI GAMING STORE"
                 style={{ height: `${d.logo_height}px`, maxHeight: `${d.logo_height}px`, borderRadius: logoRadius, objectFit: 'contain' }}
                 onError={() => setLogoError(true)}
               />
             )}
             {(logoError || d.show_logo_text) && (
               <span className="brand-text" style={{ fontFamily: 'var(--font-heading)', fontWeight: 800, fontSize: '1.1rem', color: d.primary_color }}>
-                {d.logo_text || 'THAKURI TOPUP'}
+                {d.logo_text || 'THAKURI GAMING STORE'}
               </span>
             )}
           </a>

@@ -18,10 +18,7 @@
   <polygon points="38,30 48,40 60,28 72,40 82,30 78,68 42,68" fill="#090b14"/>
   <circle cx="60" cy="52" r="8" fill="#00f2fe" filter="url(#glow)"/>
   <!-- Main Text -->
-  <text x="110" y="52" font-family="'Segoe UI', Roboto, sans-serif" font-weight="900" font-size="30" fill="#ffffff" letter-spacing="2">THAKURI</text>
-  <text x="245" y="52" font-family="'Segoe UI', Roboto, sans-serif" font-weight="900" font-size="30" fill="url(#neonGlow)" letter-spacing="2">TOPUP</text>
-  <!-- Badge 100 -->
-  <rect x="360" y="24" width="75" height="34" rx="6" fill="#ff007f" filter="url(#glow)"/>
-  <text x="370" y="49" font-family="'Segoe UI', Roboto, sans-serif" font-weight="900" font-size="20" fill="#ffffff">100</text>
-  <text x="112" y="74" font-family="'Segoe UI', Roboto, sans-serif" font-weight="700" font-size="11" fill="#00f2fe" letter-spacing="3">OFFICIAL GAMING STORE NEPAL</text>
+  <text x="110" y="50" font-family="'Segoe UI', Roboto, sans-serif" font-weight="900" font-size="27" fill="#ffffff" letter-spacing="1.5">THAKURI</text>
+  <text x="242" y="50" font-family="'Segoe UI', Roboto, sans-serif" font-weight="900" font-size="27" fill="url(#neonGlow)" letter-spacing="1.5">GAMING STORE</text>
+  <text x="112" y="74" font-family="'Segoe UI', Roboto, sans-serif" font-weight="700" font-size="11" fill="#00f2fe" letter-spacing="3">OFFICIAL TOP-UP CENTER NEPAL</text>
 </svg>

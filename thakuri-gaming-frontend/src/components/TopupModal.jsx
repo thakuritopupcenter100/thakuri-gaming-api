@@ -637,7 +637,7 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
 
             {/* Payment Method */}
             <h4 className="checkout-section-title">
-              PAYMENT METHOD — THAKURITOPUPCENTER100
+              PAYMENT METHOD — THAKURI GAMING STORE
             </h4>
             <div className="payment-methods-grid">
               {PAYMENT_METHODS.map(m => (

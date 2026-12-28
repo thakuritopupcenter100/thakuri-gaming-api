@@ -526,7 +526,7 @@ export default function HomePage() {
       {/* Floating WhatsApp */}
       {d.show_floating_whatsapp && (
         <a
-          href={`https://wa.me/977${whatsappNumber.replace(/\D/g, '')}?text=Hello%20THAKURI%20TOPUP%20CENTER100,%20I%20need%20topup%20help`}
+          href={`https://wa.me/977${whatsappNumber.replace(/\D/g, '')}?text=Hello%20THAKURI%20GAMING%20STORE,%20I%20need%20topup%20help`}
           target="_blank"
           rel="noreferrer"
           className="floating-whatsapp"

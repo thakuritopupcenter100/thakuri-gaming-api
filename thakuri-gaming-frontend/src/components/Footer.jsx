@@ -56,25 +56,41 @@ export default function Footer({ siteDesign, siteInfo }) {
             <h4>Contact Info</h4>
 
             <p style={{ marginBottom: 8 }}><strong>📞 Phone / WhatsApp:</strong> 9717877741</p>
-            <p style={{ marginBottom: 8 }}><strong>🔵 Facebook:</strong> THAKURITOPUPCENTER100</p>
-            <p style={{ marginBottom: 8 }}><strong>🎵 TikTok:</strong> THAKURITOPUPCENTER100</p>
-            <p style={{ marginBottom: 8 }}><strong>🕐 Working Hours:</strong> 24/7 Online Support</p>
+            <p style={{ marginBottom: 8 }}><strong>🔵 Facebook:</strong> THAKURI GAMING STORE</p>
+            <p style={{ marginBottom: 8 }}><strong>🎵 TikTok:</strong> THAKURI GAMING STORE</p>
+            <p style={{ marginBottom: 12 }}><strong>🕐 Working Hours:</strong> 24/7 Online Support</p>
+            <p
+              style={{
+                marginTop: 10,
+                paddingTop: 8,
+                borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                color: d.body_text_color || '#e2e8f0',
+                fontSize: '0.8rem',
+                lineHeight: 1.5,
+              }}
+            >
+              This site is powered by{' '}
+              <a
+                href="https://matrixgamingstore.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  color: d.primary_color || 'var(--primary-cyan)',
+                  fontWeight: 600,
+                  textDecoration: 'underline',
+                  textUnderlineOffset: '2px',
+                  display: 'inline-block',
+                  padding: '2px 0',
+                }}
+              >
+                matrixgamingstore.com
+              </a>
+            </p>
           </div>
         </div>
 
         <div className="footer-bottom">
           <div>{d.footer_copyright}</div>
-          <div>
-            This site is powered by{' '}
-            <a
-              href="https://matrixgamingstore.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: 'var(--primary-cyan)', textDecoration: 'underline' }}
-            >
-              matrixgamingstore.com
-            </a>
-          </div>
         </div>
       </div>
     </footer>
