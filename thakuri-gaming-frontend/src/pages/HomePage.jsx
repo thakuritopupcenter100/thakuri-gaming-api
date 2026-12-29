@@ -527,7 +527,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <Footer siteDesign={d} siteInfo={siteInfo} showMatrixAttribution={!currentUser} />
+      <Footer siteDesign={d} siteInfo={siteInfo} />
 
       {/* Floating WhatsApp */}
       {d.show_floating_whatsapp && (

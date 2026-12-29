@@ -1,6 +1,6 @@
 ﻿import { mergeSiteDesign, getLogoBorderRadius } from '../utils/siteDesign.js'
 
-export default function Footer({ siteDesign, siteInfo, showMatrixAttribution = true }) {
+export default function Footer({ siteDesign, siteInfo }) {
   const d = mergeSiteDesign(siteDesign)
   const logoRadius = getLogoBorderRadius(d.logo_radius)
   const whatsapp = siteInfo?.whatsapp || '9717877741'
@@ -59,35 +59,6 @@ export default function Footer({ siteDesign, siteInfo, showMatrixAttribution = t
             <p style={{ marginBottom: 8 }}><strong>🔵 Facebook:</strong> THAKURI GAMING STORE</p>
             <p style={{ marginBottom: 8 }}><strong>🎵 TikTok:</strong> THAKURI GAMING STORE</p>
             <p style={{ marginBottom: 12 }}><strong>🕐 Working Hours:</strong> 24/7 Online Support</p>
-            {showMatrixAttribution && (
-              <p
-                style={{
-                  marginTop: 10,
-                  paddingTop: 8,
-                  borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-                  color: d.body_text_color || '#e2e8f0',
-                  fontSize: '0.8rem',
-                  lineHeight: 1.5,
-                }}
-              >
-                This site is powered by{' '}
-                <a
-                  href="https://matrixgamingstore.com/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{
-                    color: d.primary_color || 'var(--primary-cyan)',
-                    fontWeight: 600,
-                    textDecoration: 'underline',
-                    textUnderlineOffset: '2px',
-                    display: 'inline-block',
-                    padding: '2px 0',
-                  }}
-                >
-                  matrixgamingstore.com
-                </a>
-              </p>
-            )}
           </div>
         </div>
 
