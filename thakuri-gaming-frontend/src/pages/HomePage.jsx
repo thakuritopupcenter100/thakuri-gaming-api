@@ -669,6 +669,7 @@ export default function HomePage() {
         <OrderTrackModal
           onClose={() => setShowTrackOrder(false)}
           onOpenAuth={mode => setAuthModal(mode)}
+          siteInfo={siteInfo}
         />
       )}
     </div>

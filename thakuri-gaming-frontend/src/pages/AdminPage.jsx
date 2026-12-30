@@ -6,6 +6,7 @@ import { useToast } from '../context/ToastContext.jsx'
 import AdminOrders from './admin/AdminOrders.jsx'
 import AdminPayments from './admin/AdminPayments.jsx'
 import AdminGames from './admin/AdminGames.jsx'
+import AdminSupportPackages from './admin/AdminSupportPackages.jsx'
 import AdminUsers from './admin/AdminUsers.jsx'
 import AdminSettings from './admin/AdminSettings.jsx'
 import AdminDashboard from './admin/AdminDashboard.jsx'
@@ -16,6 +17,7 @@ const NAV_ITEMS = [
   { id: 'payments', label: '💳 Payments', icon: '💳' },
   { id: 'orders', label: '📦 Orders', icon: '📦' },
   { id: 'games', label: '🎮 Games', icon: '🎮' },
+  { id: 'support-packages', label: '💬 Support Packages', icon: '💬' },
   { id: 'users', label: '👥 Users', icon: '👥' },
   { id: 'settings', label: '⚙️ Settings', icon: '⚙️' },
 ]
@@ -228,6 +230,7 @@ export default function AdminPage() {
       case 'payments': return <AdminPayments />
       case 'orders': return <AdminOrders />
       case 'games': return <AdminGames />
+      case 'support-packages': return <AdminSupportPackages />
       case 'users': return <AdminUsers />
       case 'settings': return <AdminSettings />
       case 'website-editor':

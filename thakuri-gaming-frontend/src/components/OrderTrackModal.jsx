@@ -4,7 +4,7 @@ import { ordersAPI } from '../services/api.js'
 import { createOrderSocket } from '../utils/wsClient.js'
 import { formatNepalDateTime } from '../utils/dateFormat.js'
 
-export default function OrderTrackModal({ onClose, onOpenAuth }) {
+export default function OrderTrackModal({ onClose, onOpenAuth, siteInfo = null }) {
   const { currentUser } = useAuth()
   const [orderId, setOrderId] = useState('')
   const [verifyType, setVerifyType] = useState('player_id')
@@ -91,6 +91,20 @@ export default function OrderTrackModal({ onClose, onOpenAuth }) {
   function formatDate(dateStr) {
     return formatNepalDateTime(dateStr)
   }
+
+  const whatsappNumber = (siteInfo?.whatsapp || '9717877741').replace(/\D/g, '')
+  const isSupportPending = Boolean(order && order.order_type === 'customer_support' && order.status === 'pending')
+  const supportWhatsappUrl = isSupportPending
+    ? `https://wa.me/977${whatsappNumber}?text=${encodeURIComponent([
+        'Hello THAKURI GAMING STORE, I need help with my Customer Support Top-Up order:',
+        `Order ID: #${order.id}`,
+        `Game: ${order.game_name}`,
+        `Package: ${order.package_name}`,
+        `Player UID: ${order.player_id}`,
+        ...(order.server_id ? [`Zone ID: ${order.server_id}`] : []),
+        `Amount: Rs. ${order.price}`,
+      ].join('\n'))}`
+    : ''
 
   return (
     <div className="modal-overlay active" onClick={e => e.target === e.currentTarget && onClose()}>
@@ -201,6 +215,20 @@ export default function OrderTrackModal({ onClose, onOpenAuth }) {
                 </div>
               ))}
             </div>
+
+            {isSupportPending && (
+              <div style={{ marginBottom: 12 }}>
+                <a
+                  href={supportWhatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary"
+                  style={{ display: 'block', textAlign: 'center', textDecoration: 'none', fontWeight: 700 }}
+                >
+                  💬 Open WhatsApp Support (Order #{order.id})
+                </a>
+              </div>
+            )}
 
             {order.supplier_failure_reason && (
               <div style={{ background: 'rgba(248,113,113,0.08)', border: '1px solid rgba(248,113,113,0.35)', borderRadius: 'var(--radius-sm)', padding: '10px 12px', marginBottom: 10, fontSize: '0.84rem', color: '#fca5a5' }}>

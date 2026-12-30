@@ -599,7 +599,14 @@ export default function AdminOrders() {
                 <tr><td colSpan="9" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 30 }}>No orders found.</td></tr>
               ) : (
                 orders.map(o => (
-                  <tr key={o.id}>
+                  <tr
+                    key={o.id}
+                    onClick={e => {
+                      if (e.target.closest('button, a, input, select')) return
+                      setDetailModal(o)
+                    }}
+                    style={{ cursor: 'pointer' }}
+                  >
                     <td className="order-id-cell">
                       <button
                         type="button"
@@ -883,6 +890,22 @@ export default function AdminOrders() {
               <div>
                 <h3 style={{ fontFamily: 'var(--font-heading)', margin: 0 }}>
                   📦 Order <span style={{ color: 'var(--primary-cyan)' }}>#{detailModal.id}</span>
+                  {detailModal.order_type === 'customer_support' && (
+                    <span
+                      style={{
+                        marginLeft: 8,
+                        fontSize: '0.7rem',
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        background: 'rgba(0, 240, 255, 0.16)',
+                        color: 'var(--primary-cyan)',
+                        fontWeight: 700,
+                        verticalAlign: 'middle',
+                      }}
+                    >
+                      💬 Customer Support (Manual Only)
+                    </span>
+                  )}
                 </h3>
                 <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: 4 }}>
                   Created: {formatNepalDateTime(detailModal.created_at)}
