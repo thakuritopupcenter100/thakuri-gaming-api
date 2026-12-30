@@ -113,9 +113,13 @@ router.get('/', async (req, res) => {
             is_active: 1
         }).sort({ sort_order: 1, price: 1 }).lean();
 
-        const gamesWithPackages = games.map(game =>
-            formatPublicGame(game, allPackages.filter(p => p.game_id === game.id))
-        );
+        const gamesWithPackages = games.map(game => {
+            const gamePkgs = allPackages.filter(p => p.game_id === game.id);
+            const publicPkgs = Number(game.id) === 3
+                ? gamePkgs.filter(p => String(p.matrix_variant_id || '').trim() !== '')
+                : gamePkgs;
+            return formatPublicGame(game, publicPkgs);
+        });
 
         const siteSettings = await SiteSettings.findOne({ id: 1 }).lean();
         const ordersPaused = Boolean(siteSettings && Number(siteSettings.orders_paused) === 1);
@@ -148,7 +152,9 @@ router.get('/support-catalog', async (req, res) => {
         }).sort({ sort_order: 1, price: 1 }).lean();
 
         const formattedGames = games.map(game => {
-            const rawPkgs = allPackages.filter(p => p.game_id === game.id);
+            const rawPkgs = allPackages.filter(
+                p => p.game_id === game.id && String(p.matrix_variant_id || '').trim() === ''
+            );
             const sorted = sortGamePackages(game, rawPkgs).map(p => {
                 const safe = { ...p };
                 for (const f of INTERNAL_PACKAGE_FIELDS) delete safe[f];

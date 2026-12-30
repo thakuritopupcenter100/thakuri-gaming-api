@@ -129,6 +129,13 @@ router.post('/', orderSubmitLimiter, authMiddleware, upload.single('screenshot')
             return res.status(404).json({ success: false, error: 'Selected package is not available.' });
         }
 
+        if (resolvedOrderType === 'customer_support' && String(pkg.matrix_variant_id || '').trim() !== '') {
+            return res.status(400).json({
+                success: false,
+                error: 'Matrix packages cannot be ordered through Customer Support Top-Up.'
+            });
+        }
+
         if (resolvedOrderType !== 'customer_support') {
             const pkgAvail = getPackageAvailability(pkg, game);
             if (!pkgAvail.available) {

@@ -30,6 +30,10 @@ export default function AdminSupportPackages() {
         const filtered = data.games
           .filter(g => SUPPORT_GAME_IDS.includes(Number(g.id)))
           .sort((a, b) => SUPPORT_GAME_IDS.indexOf(Number(a.id)) - SUPPORT_GAME_IDS.indexOf(Number(b.id)))
+          .map(g => ({
+            ...g,
+            packages: (g.packages || []).filter(p => String(p.matrix_variant_id || '').trim() === ''),
+          }))
         setGames(filtered)
       } else {
         showToast(data.error || 'Failed to load Customer Support games', 'error')
