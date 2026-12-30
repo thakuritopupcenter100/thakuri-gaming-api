@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "THAKURI GAMING STORE",
+  "short_name": "THAKURI STORE",
+  "description": "THAKURI GAMING STORE — Nepal's #1 Gaming Top-Up Platform. Free Fire Diamonds, PUBG UC, Mobile Legends, Roblox Robux & more.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#07080e",
+  "theme_color": "#07080e",
+  "categories": ["games", "shopping"],
+  "icons": [
+    {
+      "src": "/icons/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

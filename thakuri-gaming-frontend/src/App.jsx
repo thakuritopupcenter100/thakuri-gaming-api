@@ -1,9 +1,11 @@
 import { Routes, Route, Link } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext.jsx'
 import { ToastProvider } from './context/ToastContext.jsx'
+import { PwaProvider } from './context/PwaContext.jsx'
 import HomePage from './pages/HomePage.jsx'
 import AdminPage from './pages/AdminPage.jsx'
 import ToastContainer from './components/ToastContainer.jsx'
+import PwaInstallPrompt from './components/PwaInstallPrompt.jsx'
 
 function NotFoundPage() {
   return (
@@ -41,13 +43,16 @@ function App() {
   return (
     <AuthProvider>
       <ToastProvider>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/admin" element={<AdminPage />} />
-          <Route path="/admin/*" element={<AdminPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
-        <ToastContainer />
+        <PwaProvider>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/admin/*" element={<AdminPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+          <PwaInstallPrompt />
+          <ToastContainer />
+        </PwaProvider>
       </ToastProvider>
     </AuthProvider>
   )

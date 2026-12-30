@@ -1,6 +1,7 @@
 ﻿import { useState } from 'react'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
+import { usePwa } from '../context/PwaContext.jsx'
 import {
   mergeSiteDesign,
   getLogoBorderRadius,
@@ -11,6 +12,7 @@ import {
 export default function Navbar({ onOpenAuth, onOpenProfile, onOpenOrders, onOpenTrack, siteDesign, siteInfo }) {
   const { currentUser, logout } = useAuth()
   const { showToast } = useToast()
+  const pwa = usePwa()
   const [menuOpen, setMenuOpen] = useState(false)
   const [logoError, setLogoError] = useState(false)
 
@@ -122,6 +124,16 @@ export default function Navbar({ onOpenAuth, onOpenProfile, onOpenOrders, onOpen
           </nav>
 
           <div className="nav-actions">
+            {pwa && !pwa.isStandalone && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm pwa-install-nav-btn"
+                onClick={pwa.triggerInstall}
+                title="Install THAKURI GAMING STORE App"
+              >
+                📲 <span className="pwa-nav-label">Install App</span>
+              </button>
+            )}
             {currentUser ? (
               <>
                 <div className="user-chip" onClick={onOpenProfile}>

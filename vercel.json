@@ -41,7 +41,7 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/|assets/|images/|favicon\\.svg|icons\\.svg|robots\\.txt|sitemap\\.xml).*)",
+      "source": "/((?!api/|assets/|images/|icons/|favicon\\.svg|icons\\.svg|manifest\\.webmanifest|sw\\.js|robots\\.txt|sitemap\\.xml).*)",
       "destination": "/index.html"
     }
   ]

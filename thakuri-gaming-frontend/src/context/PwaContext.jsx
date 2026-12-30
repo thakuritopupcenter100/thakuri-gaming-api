@@ -1,0 +1,119 @@
+import { createContext, useContext, useState, useEffect, useCallback } from 'react'
+import { useToast } from './ToastContext.jsx'
+
+const PwaContext = createContext(null)
+
+function checkIsStandalone() {
+  if (typeof window === 'undefined') return false
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true
+  )
+}
+
+function checkIsIos() {
+  if (typeof navigator === 'undefined') return false
+  const ua = navigator.userAgent || ''
+  return (
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  )
+}
+
+export function PwaProvider({ children }) {
+  const { showToast } = useToast()
+  const [deferredPrompt, setDeferredPrompt] = useState(null)
+  const [isStandalone, setIsStandalone] = useState(checkIsStandalone)
+  const [isIos] = useState(checkIsIos)
+  const [showGuide, setShowGuide] = useState(false)
+  const [bannerDismissed, setBannerDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem('tk_pwa_banner_dismissed') === '1'
+    } catch {
+      return false
+    }
+  })
+
+  useEffect(() => {
+    const mq = window.matchMedia('(display-mode: standalone)')
+    const onDisplayChange = () => setIsStandalone(checkIsStandalone())
+
+    if (mq.addEventListener) {
+      mq.addEventListener('change', onDisplayChange)
+    } else if (mq.addListener) {
+      mq.addListener(onDisplayChange)
+    }
+
+    const onBeforeInstallPrompt = (e) => {
+      e.preventDefault()
+      setDeferredPrompt(e)
+      setIsStandalone(false)
+    }
+
+    const onAppInstalled = () => {
+      setDeferredPrompt(null)
+      setShowGuide(false)
+      setIsStandalone(true)
+      showToast('THAKURI GAMING STORE App installed!', 'success')
+    }
+
+    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt)
+    window.addEventListener('appinstalled', onAppInstalled)
+
+    return () => {
+      if (mq.removeEventListener) {
+        mq.removeEventListener('change', onDisplayChange)
+      } else if (mq.removeListener) {
+        mq.removeListener(onDisplayChange)
+      }
+      window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt)
+      window.removeEventListener('appinstalled', onAppInstalled)
+    }
+  }, [showToast])
+
+  const dismissBanner = useCallback(() => {
+    setBannerDismissed(true)
+    try {
+      sessionStorage.setItem('tk_pwa_banner_dismissed', '1')
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
+
+  const triggerInstall = useCallback(async () => {
+    if (deferredPrompt) {
+      try {
+        await deferredPrompt.prompt()
+        const choice = await deferredPrompt.userChoice
+        if (choice?.outcome === 'accepted') {
+          setDeferredPrompt(null)
+        }
+      } catch {
+        setShowGuide(true)
+      }
+      return
+    }
+    setShowGuide(true)
+  }, [deferredPrompt])
+
+  return (
+    <PwaContext.Provider
+      value={{
+        isStandalone,
+        isIos,
+        canNativeInstall: Boolean(deferredPrompt),
+        showGuide,
+        setShowGuide,
+        bannerDismissed,
+        dismissBanner,
+        triggerInstall,
+      }}
+    >
+      {children}
+    </PwaContext.Provider>
+  )
+}
+
+export function usePwa() {
+  return useContext(PwaContext)
+}
