@@ -5,7 +5,10 @@ import Footer from '../components/Footer.jsx'
 import AuthModal from '../components/AuthModal.jsx'
 import UserProfileModal from '../components/UserProfileModal.jsx'
 import OrderTrackModal from '../components/OrderTrackModal.jsx'
+import { useAuth } from '../context/AuthContext.jsx'
 import { useToast } from '../context/ToastContext.jsx'
+import { gamesAPI, paymentAPI, ordersAPI } from '../services/api.js'
+import { getGameLogo } from '../utils/gameLogos.js'
 import {
   DEFAULT_SITE_DESIGN,
   mergeSiteDesign,
@@ -16,82 +19,93 @@ import {
   getPrimaryButtonStyle,
 } from '../utils/siteDesign.js'
 
-const SUPPORT_GAMES = [
+const PAYMENT_METHODS = [
   {
-    id: 'free-fire',
-    name: 'Free Fire',
+    id: 'esewa',
+    label: 'eSewa Personal QR',
+    sublabel: 'Personal QR',
+    badge: '1',
+    accent: '#16a34a',
+    qrFallback: '/assets/qr/esewa-qr.jpg',
+  },
+  {
+    id: 'khalti',
+    label: 'Khalti Personal QR',
+    sublabel: 'Personal QR',
+    badge: '2',
+    accent: '#e11d48',
+    qrFallback: '/assets/qr/khalti-qr.jpg',
+  },
+  {
+    id: 'bank_transfer',
+    label: 'NIMB Bank Personal QR (Fonepay)',
+    sublabel: 'Fonepay QR',
+    badge: '3',
+    accent: '#2563eb',
+    qrFallback: '/assets/qr/nimb-qr.jpg',
+  },
+]
+
+const GAME_META_BY_ID = {
+  3: {
+    displayName: 'Free Fire (Level Up Pass)',
     icon: '🔥',
-    image: '/images/freefire.jpg',
-    subtitle: 'Diamonds, Memberships & Passes',
+    subtitle: 'Level Up Pass Only',
     uidLabel: 'Free Fire Player UID',
     uidPlaceholder: 'Enter your Free Fire UID (e.g. 1234567890)',
-    detailsPlaceholder: 'e.g. 240 Diamonds / Weekly Membership / Level Up Pass',
-    needsZoneId: false,
   },
-  {
-    id: 'pubg-mobile',
-    name: 'PUBG Mobile',
+  5: {
+    displayName: 'PUBG Mobile',
     icon: '🪂',
-    image: '/images/pubg.jpg',
-    subtitle: 'UC Top-Up & Royale Pass (Manual Support)',
-    uidLabel: 'PUBG Mobile Character ID (Player ID)',
+    subtitle: 'UC Packages (Manual Support)',
+    uidLabel: 'PUBG Mobile Player ID',
     uidPlaceholder: 'Enter your PUBG Character ID (e.g. 5123456789)',
-    detailsPlaceholder: 'e.g. 60 UC / 325 UC / 660 UC / Royale Pass',
-    needsZoneId: false,
   },
-  {
-    id: 'mobile-legends',
-    name: 'Mobile Legends',
+  4: {
+    displayName: 'Mobile Legends',
     icon: '⚔️',
-    image: '/images/mobilelegends.jpg',
-    subtitle: 'Diamonds & Weekly Pass (Manual Support)',
+    subtitle: 'Diamonds & Passes (Manual Support)',
     uidLabel: 'MLBB User ID',
     uidPlaceholder: 'Enter your MLBB User ID (e.g. 123456789)',
     zoneLabel: 'Zone ID (Server ID)',
     zonePlaceholder: 'Enter Zone ID (e.g. 1234)',
-    detailsPlaceholder: 'e.g. 86 Diamonds / 172 Diamonds / Weekly Diamond Pass',
-    needsZoneId: true,
   },
-  {
-    id: 'blood-strike',
-    name: 'Blood Strike',
+  6: {
+    displayName: 'Blood Strike',
     icon: '🎯',
-    image: '/assets/games/codm.svg',
-    subtitle: 'Gold & Strike Pass',
+    subtitle: 'Gold Packages (Manual Support)',
     uidLabel: 'Blood Strike User ID',
     uidPlaceholder: 'Enter your Blood Strike User ID',
-    detailsPlaceholder: 'e.g. 100 + 5 Gold / 500 + 40 Gold / Strike Pass',
-    needsZoneId: false,
   },
-  {
-    id: 'other-games',
-    name: 'Other Games',
-    icon: '🎮',
-    image: '/assets/logo.png',
-    subtitle: 'Any Other Game or App Top-Up',
-    uidLabel: 'Player UID / Account ID',
-    uidPlaceholder: 'Enter your Player UID / ID (never share password)',
-    detailsPlaceholder: 'e.g. Package name, amount, or region details',
-    needsZoneId: false,
-    needsCustomGameName: true,
-  },
-]
+}
+
+const ORDERED_GAME_IDS = [3, 5, 4, 6]
 
 export default function SupportTopupPage() {
-  const [selectedGameId, setSelectedGameId] = useState('free-fire')
-  const [customGameName, setCustomGameName] = useState('')
+  const { currentUser } = useAuth()
+  const { showToast } = useToast()
+
+  const [catalogGames, setCatalogGames] = useState([])
+  const [catalogLoading, setCatalogLoading] = useState(true)
+  const [ordersPaused, setOrdersPaused] = useState(false)
+  const [selectedGameId, setSelectedGameId] = useState(3)
+  const [selectedPackage, setSelectedPackage] = useState(null)
+
   const [playerUid, setPlayerUid] = useState('')
   const [zoneId, setZoneId] = useState('')
-  const [topupDetails, setTopupDetails] = useState('')
-  const [note, setNote] = useState('')
-  const [lastWhatsappUrl, setLastWhatsappUrl] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState('esewa')
+  const [paymentAccounts, setPaymentAccounts] = useState([])
+  const [txCode, setTxCode] = useState('')
+  const [screenshot, setScreenshot] = useState(null)
+  const [screenshotPreview, setScreenshotPreview] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [orderResult, setOrderResult] = useState(null)
 
   const [authModal, setAuthModal] = useState(null)
   const [showProfile, setShowProfile] = useState(false)
   const [showTrackOrder, setShowTrackOrder] = useState(false)
   const [siteInfo, setSiteInfo] = useState(null)
   const [siteDesign, setSiteDesign] = useState(() => mergeSiteDesign(DEFAULT_SITE_DESIGN))
-  const { showToast } = useToast()
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' })
@@ -107,6 +121,34 @@ export default function SupportTopupPage() {
           if (data.website_design) {
             setSiteDesign(normalizeCustomerSiteDesign(data.website_design))
           }
+        }
+      })
+      .catch(() => {})
+
+    gamesAPI.getSupportCatalog()
+      .then(({ data }) => {
+        if (data?.success && Array.isArray(data.games)) {
+          const sorted = [...data.games].sort(
+            (a, b) => ORDERED_GAME_IDS.indexOf(Number(a.id)) - ORDERED_GAME_IDS.indexOf(Number(b.id))
+          )
+          setCatalogGames(sorted)
+          setOrdersPaused(Boolean(data.orders_paused))
+          const first = sorted[0]
+          if (first) {
+            setSelectedGameId(first.id)
+            setSelectedPackage(first.packages?.[0] || null)
+          }
+        }
+      })
+      .catch(() => {
+        showToast('Failed to load Customer Support Top-Up catalog.', 'error')
+      })
+      .finally(() => setCatalogLoading(false))
+
+    paymentAPI.getAccounts()
+      .then(({ data }) => {
+        if (data?.success && Array.isArray(data.accounts)) {
+          setPaymentAccounts(data.accounts)
         }
       })
       .catch(() => {})
@@ -131,59 +173,119 @@ export default function SupportTopupPage() {
     }
   }, [cssVars])
 
-  const activeGame = SUPPORT_GAMES.find(g => g.id === selectedGameId) || SUPPORT_GAMES[0]
+  const activeGame = catalogGames.find(g => Number(g.id) === Number(selectedGameId)) || catalogGames[0] || null
+  const activeMeta = GAME_META_BY_ID[Number(activeGame?.id)] || {
+    displayName: activeGame?.name || 'Game',
+    icon: '🎮',
+    subtitle: 'Manual Support Top-Up',
+    uidLabel: activeGame?.player_id_label || 'Player UID',
+    uidPlaceholder: activeGame?.player_id_placeholder || 'Enter Player UID',
+  }
+  const activeAccount = paymentAccounts.find(a =>
+    a.id === paymentMethod ||
+    a.method === paymentMethod ||
+    (paymentMethod === 'fonepay' && a.id === 'bank_transfer')
+  )
 
-  function handleSelectGame(gameId) {
-    setSelectedGameId(gameId)
-    setLastWhatsappUrl('')
-    if (gameId !== 'mobile-legends') {
+  function handleSelectGame(game) {
+    setSelectedGameId(game.id)
+    setSelectedPackage(game.packages?.[0] || null)
+    setOrderResult(null)
+    if (Number(game.id) !== 4) {
       setZoneId('')
     }
   }
 
-  function handleSubmit(e) {
-    e.preventDefault()
-    const cleanUid = playerUid.trim()
-    const cleanDetails = topupDetails.trim()
-    const cleanCustomGame = customGameName.trim()
-    const cleanZone = zoneId.trim()
-    const cleanNote = note.trim()
+  function handleScreenshotChange(e) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setScreenshot(file)
+    const reader = new FileReader()
+    reader.onload = evt => setScreenshotPreview(evt.target.result)
+    reader.readAsDataURL(file)
+  }
 
-    if (activeGame.needsCustomGameName && !cleanCustomGame) {
-      showToast('Please enter the game name.', 'warning')
-      return
-    }
-    if (!cleanUid) {
-      showToast(`Please enter your ${activeGame.uidLabel}.`, 'warning')
-      return
-    }
-    if (activeGame.needsZoneId && !cleanZone) {
-      showToast('Please enter your Mobile Legends Zone ID.', 'warning')
-      return
-    }
-    if (!cleanDetails) {
-      showToast('Please enter the required top-up details.', 'warning')
-      return
-    }
-
-    const finalGameName = activeGame.needsCustomGameName ? cleanCustomGame : activeGame.name
+  function buildOrderWhatsappUrl(order) {
     const lines = [
-      'Hello THAKURI GAMING STORE, I want to request a Manual Support Top-Up:',
-      `Game: ${finalGameName}`,
-      `Player UID / ID: ${cleanUid}`,
+      'Hello THAKURI GAMING STORE, I placed a Customer Support Top-Up order:',
+      `Order ID: #${order.id}`,
+      `Game: ${order.game_name}`,
+      `Package: ${order.package_name}`,
+      `Player UID: ${order.player_id}`,
     ]
-    if (activeGame.needsZoneId && cleanZone) {
-      lines.push(`Zone / Server ID: ${cleanZone}`)
+    if (order.server_id) {
+      lines.push(`Zone ID: ${order.server_id}`)
     }
-    lines.push(`Top-Up Details: ${cleanDetails}`)
-    if (cleanNote) {
-      lines.push(`Additional Note: ${cleanNote}`)
+    lines.push(`Amount: Rs. ${order.price}`)
+    if (order.transaction_code) {
+      lines.push(`Txn Code: ${order.transaction_code}`)
+    }
+    return `https://wa.me/977${whatsappNumber}?text=${encodeURIComponent(lines.join('\n'))}`
+  }
+
+  async function handleSubmitOrder(e) {
+    e.preventDefault()
+    if (ordersPaused) {
+      showToast('Service Temporarily Paused. New orders are temporarily unavailable.', 'warning')
+      return
+    }
+    if (!currentUser) {
+      showToast('Please login or register to place an order.', 'info')
+      setAuthModal('login')
+      return
+    }
+    if (!activeGame || !selectedPackage) {
+      showToast('Please select a game and package.', 'warning')
+      return
+    }
+    const cleanUid = playerUid.trim()
+    if (!cleanUid) {
+      showToast(`Please enter your ${activeMeta.uidLabel}.`, 'warning')
+      return
+    }
+    const needsZone = Boolean(activeGame.requires_server_id)
+    const cleanZone = zoneId.trim()
+    if (needsZone && !cleanZone) {
+      showToast(`Please enter your ${activeMeta.zoneLabel || 'Zone ID'}.`, 'warning')
+      return
+    }
+    const cleanTxn = txCode.trim()
+    if (cleanTxn.length < 4) {
+      showToast('Please enter a valid Transaction Code (minimum 4 characters).', 'warning')
+      return
     }
 
-    const waUrl = `https://wa.me/977${whatsappNumber}?text=${encodeURIComponent(lines.join('\n'))}`
-    setLastWhatsappUrl(waUrl)
-    window.open(waUrl, '_blank', 'noopener,noreferrer')
-    showToast('Opening WhatsApp support with your top-up details...', 'success')
+    setSubmitting(true)
+    try {
+      const formData = new FormData()
+      formData.append('order_type', 'customer_support')
+      formData.append('game_id', String(activeGame.id))
+      formData.append('package_id', String(selectedPackage.id))
+      formData.append('player_id', cleanUid)
+      if (needsZone && cleanZone) {
+        formData.append('server_id', cleanZone)
+      }
+      formData.append('payment_method', paymentMethod)
+      formData.append('transaction_code', cleanTxn)
+      if (screenshot) {
+        formData.append('screenshot', screenshot)
+      }
+
+      const { data } = await ordersAPI.create(formData)
+      if (data?.success && data.order) {
+        setOrderResult(data.order)
+        setTxCode('')
+        setScreenshot(null)
+        setScreenshotPreview(null)
+        showToast(`Order #${data.order.id} placed! Status: PENDING`, 'success')
+      } else {
+        showToast(data?.error || 'Failed to place order.', 'error')
+      }
+    } catch (err) {
+      showToast(err.response?.data?.error || 'Failed to place order.', 'error')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -208,10 +310,19 @@ export default function SupportTopupPage() {
       />
 
       <main className="container" style={{ paddingTop: 28, paddingBottom: 48, maxWidth: 960 }}>
-        <div style={{ marginBottom: 18 }}>
+        <div style={{ marginBottom: 18, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <Link to="/" className="btn btn-outline btn-sm" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             ← Back to Home
           </Link>
+          {currentUser && (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => setShowProfile('orders')}
+            >
+              📦 My Orders
+            </button>
+          )}
         </div>
 
         <div
@@ -219,7 +330,7 @@ export default function SupportTopupPage() {
             background: 'var(--bg-card)',
             border: '1px solid var(--border-color)',
             borderRadius: 'var(--radius-lg)',
-            padding: '24px 22px',
+            padding: '22px 22px',
             marginBottom: 22,
           }}
         >
@@ -232,193 +343,351 @@ export default function SupportTopupPage() {
           <h1 style={{ fontSize: 'clamp(1.35rem, 3vw, 1.9rem)', margin: '0 0 8px', fontFamily: 'var(--font-heading)' }}>
             CONTACT CUSTOMER SUPPORT ONLY TOP UP
           </h1>
-          <p style={{ color: 'var(--text-muted)', margin: 0, fontSize: '0.95rem', lineHeight: 1.55 }}>
-            Select your game below, enter your Player UID and required top-up package details, and submit to chat directly with our WhatsApp support team.
+          <p style={{ color: 'var(--text-muted)', margin: 0, fontSize: '0.94rem', lineHeight: 1.55 }}>
+            Select your game and package, enter your Player UID, pay via Personal QR, and place your order.
+            Your order will appear as <strong>Pending</strong> — tap your pending order anytime to open WhatsApp with your Order ID.
             <strong style={{ color: 'var(--accent-gold, #fbbf24)', display: 'block', marginTop: 6 }}>
               🔒 Safety Notice: We never ask for your account password.
             </strong>
           </p>
         </div>
 
-        {/* Game Selection Buttons */}
-        <div style={{ marginBottom: 24 }}>
-          <h2 style={{ fontSize: '1.08rem', marginBottom: 12, color: d.heading_color }}>
-            1. Select Game
-          </h2>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))',
-              gap: 12,
-            }}
-          >
-            {SUPPORT_GAMES.map(g => {
-              const isSelected = g.id === selectedGameId
-              return (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => handleSelectGame(g.id)}
-                  aria-pressed={isSelected}
+        {catalogLoading ? (
+          <div className="loading-spinner"><div className="spinner"></div> Loading Customer Support Top-Up games...</div>
+        ) : catalogGames.length === 0 ? (
+          <div style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-lg)', padding: 32, textAlign: 'center' }}>
+            No Customer Support Top-Up games available right now.
+          </div>
+        ) : (
+          <>
+            {/* Step 1: Select Game */}
+            <div style={{ marginBottom: 22 }}>
+              <h2 style={{ fontSize: '1.08rem', marginBottom: 12, color: d.heading_color }}>
+                1. Select Game
+              </h2>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+                  gap: 12,
+                }}
+              >
+                {catalogGames.map(g => {
+                  const meta = GAME_META_BY_ID[Number(g.id)] || { displayName: g.name, icon: '🎮', subtitle: g.category }
+                  const isSelected = Number(g.id) === Number(activeGame?.id)
+                  return (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => handleSelectGame(g)}
+                      aria-pressed={isSelected}
+                      style={{
+                        textAlign: 'left',
+                        padding: '14px',
+                        borderRadius: 'var(--radius-md)',
+                        border: isSelected ? '2px solid var(--primary-cyan)' : '1px solid var(--border-color)',
+                        background: isSelected ? 'rgba(0, 240, 255, 0.12)' : 'var(--bg-card)',
+                        color: d.heading_color,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                        boxShadow: isSelected ? '0 0 18px rgba(0, 240, 255, 0.2)' : 'none',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <img
+                          src={getGameLogo(g)}
+                          alt={meta.displayName}
+                          style={{ width: 34, height: 34, borderRadius: 8, objectFit: 'cover' }}
+                          onError={e => { e.currentTarget.style.display = 'none' }}
+                        />
+                        {isSelected && (
+                          <span
+                            style={{
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              background: 'var(--primary-cyan)',
+                              color: '#07101f',
+                            }}
+                          >
+                            Selected
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>{meta.displayName}</div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                        {meta.subtitle} • {g.packages?.length || 0} package{(g.packages?.length || 0) === 1 ? '' : 's'}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {orderResult ? (
+              <div
+                style={{
+                  background: 'var(--bg-card)',
+                  border: '1px solid rgba(34, 197, 94, 0.45)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '26px 22px',
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontSize: '2.2rem', marginBottom: 8 }}>✅</div>
+                <h2 style={{ fontFamily: 'var(--font-heading)', margin: '0 0 6px', color: '#4ade80' }}>
+                  Order Placed — Pending Support
+                </h2>
+                <p style={{ color: 'var(--text-muted)', marginBottom: 18 }}>
+                  Order ID: <strong style={{ color: 'var(--primary-cyan)', fontFamily: 'monospace' }}>#{orderResult.id}</strong> • {orderResult.game_name} — {orderResult.package_name} (Rs. {orderResult.price})
+                </p>
+                <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 12 }}>
+                  <a
+                    href={buildOrderWhatsappUrl(orderResult)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary"
+                    style={{ ...primaryBtnStyle, textDecoration: 'none' }}
+                  >
+                    💬 Open WhatsApp with Order #{orderResult.id}
+                  </a>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => setShowProfile('orders')}
+                  >
+                    📦 View Pending Order
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => setOrderResult(null)}
+                  >
+                    + Place Another Order
+                  </button>
+                </div>
+              </div>
+            ) : activeGame && (
+              <form
+                onSubmit={handleSubmitOrder}
+                style={{
+                  background: 'var(--bg-card)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: 'var(--radius-lg)',
+                  padding: '24px 22px',
+                }}
+              >
+                {/* Step 2: Select Package */}
+                <h2 style={{ fontSize: '1.08rem', margin: '0 0 12px', color: d.heading_color }}>
+                  2. Select Package — <span style={{ color: 'var(--primary-cyan)' }}>{activeMeta.displayName}</span>
+                </h2>
+                <div
                   style={{
-                    textAlign: 'left',
-                    padding: '14px 14px',
-                    borderRadius: 'var(--radius-md)',
-                    border: isSelected ? '2px solid var(--primary-cyan)' : '1px solid var(--border-color)',
-                    background: isSelected ? 'rgba(0, 240, 255, 0.12)' : 'var(--bg-card)',
-                    color: d.heading_color,
-                    cursor: 'pointer',
-                    transition: 'transform 0.15s ease, border-color 0.15s ease, background 0.15s ease',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 8,
-                    boxShadow: isSelected ? '0 0 18px rgba(0, 240, 255, 0.2)' : 'none',
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
+                    gap: 10,
+                    marginBottom: 22,
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                    <span style={{ fontSize: '1.4rem' }}>{g.icon}</span>
-                    {isSelected && (
-                      <span
+                  {(activeGame.packages || []).map(pkg => {
+                    const isPkgSelected = Number(selectedPackage?.id) === Number(pkg.id)
+                    return (
+                      <button
+                        key={pkg.id}
+                        type="button"
+                        onClick={() => setSelectedPackage(pkg)}
+                        aria-pressed={isPkgSelected}
                         style={{
-                          fontSize: '0.72rem',
-                          fontWeight: 700,
-                          padding: '2px 8px',
-                          borderRadius: 999,
-                          background: 'var(--primary-cyan)',
-                          color: '#07101f',
+                          textAlign: 'left',
+                          padding: '12px 14px',
+                          borderRadius: 'var(--radius-sm)',
+                          border: isPkgSelected ? '2px solid var(--primary-cyan)' : '1px solid var(--border-color)',
+                          background: isPkgSelected ? 'rgba(0, 240, 255, 0.12)' : 'rgba(255,255,255,0.03)',
+                          color: d.heading_color,
+                          cursor: 'pointer',
                         }}
                       >
-                        Selected
-                      </span>
-                    )}
+                        <div style={{ fontWeight: 700, fontSize: '0.92rem', marginBottom: 4 }}>{pkg.name}</div>
+                        <div style={{ fontWeight: 800, color: 'var(--accent-gold)', fontFamily: 'var(--font-heading)', fontSize: '1rem' }}>
+                          Rs. {pkg.price}
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {/* Step 3: Player UID (NO Password) */}
+                <h2 style={{ fontSize: '1.08rem', margin: '0 0 12px', color: d.heading_color }}>
+                  3. Enter Player Details
+                </h2>
+                <div className="form-group" style={{ marginBottom: 14 }}>
+                  <label className="form-label" htmlFor="support-player-uid">
+                    {activeMeta.uidLabel} *
+                  </label>
+                  <input
+                    id="support-player-uid"
+                    type="text"
+                    className="form-input"
+                    value={playerUid}
+                    onChange={e => setPlayerUid(e.target.value)}
+                    placeholder={activeMeta.uidPlaceholder}
+                    required
+                  />
+                </div>
+
+                {Boolean(activeGame.requires_server_id) && (
+                  <div className="form-group" style={{ marginBottom: 14 }}>
+                    <label className="form-label" htmlFor="support-zone-id">
+                      {activeMeta.zoneLabel || activeGame.server_id_label || 'Zone ID'} *
+                    </label>
+                    <input
+                      id="support-zone-id"
+                      type="text"
+                      className="form-input"
+                      value={zoneId}
+                      onChange={e => setZoneId(e.target.value)}
+                      placeholder={activeMeta.zonePlaceholder || activeGame.server_id_placeholder || 'Enter Zone ID'}
+                      required
+                    />
                   </div>
-                  <div style={{ fontWeight: 800, fontSize: '1rem' }}>{g.name}</div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: 1.35 }}>
-                    {g.subtitle}
+                )}
+
+                {/* Step 4: Payment Method (Existing Personal QR System) */}
+                <h2 style={{ fontSize: '1.08rem', margin: '18px 0 12px', color: d.heading_color }}>
+                  4. Payment ({selectedPackage ? `Rs. ${selectedPackage.price}` : 'Select package'})
+                </h2>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 16 }}>
+                  {PAYMENT_METHODS.map(pm => {
+                    const active = paymentMethod === pm.id
+                    return (
+                      <button
+                        key={pm.id}
+                        type="button"
+                        onClick={() => setPaymentMethod(pm.id)}
+                        style={{
+                          textAlign: 'left',
+                          padding: '10px 12px',
+                          borderRadius: 'var(--radius-sm)',
+                          border: active ? `2px solid ${pm.accent}` : '1px solid var(--border-color)',
+                          background: active ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.02)',
+                          color: d.heading_color,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>{pm.label}</div>
+                        <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>{pm.sublabel}</div>
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {activeAccount && (
+                  <div
+                    style={{
+                      background: 'rgba(255,255,255,0.03)',
+                      border: '1px solid var(--border-color)',
+                      borderRadius: 'var(--radius-md)',
+                      padding: 14,
+                      marginBottom: 16,
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: 16,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <img
+                      src={activeAccount.qr_image || PAYMENT_METHODS.find(p => p.id === paymentMethod)?.qrFallback}
+                      alt="Payment QR"
+                      style={{ width: 120, height: 120, objectFit: 'contain', borderRadius: 8, background: '#fff', padding: 4 }}
+                      onError={e => { e.currentTarget.style.display = 'none' }}
+                    />
+                    <div style={{ fontSize: '0.86rem', lineHeight: 1.55 }}>
+                      <div style={{ fontWeight: 800, color: 'var(--primary-cyan)' }}>{activeAccount.title}</div>
+                      {activeAccount.account_name && <div>Account: <strong>{activeAccount.account_name}</strong></div>}
+                      {activeAccount.account_number && <div>Number: <strong style={{ fontFamily: 'monospace' }}>{activeAccount.account_number}</strong></div>}
+                      {selectedPackage && (
+                        <div>Exact Amount: <strong style={{ color: 'var(--accent-gold)' }}>Rs. {selectedPackage.price}</strong></div>
+                      )}
+                    </div>
                   </div>
+                )}
+
+                <div className="form-group" style={{ marginBottom: 14 }}>
+                  <label className="form-label" htmlFor="support-txn-code">
+                    Transaction Code / Reference ID *
+                  </label>
+                  <input
+                    id="support-txn-code"
+                    type="text"
+                    className="form-input"
+                    value={txCode}
+                    onChange={e => setTxCode(e.target.value)}
+                    placeholder="Enter your payment Transaction ID (min 4 chars)"
+                    required
+                  />
+                </div>
+
+                <div className="form-group" style={{ marginBottom: 18 }}>
+                  <label className="form-label" htmlFor="support-proof">
+                    Payment Screenshot (Optional)
+                  </label>
+                  <input
+                    id="support-proof"
+                    type="file"
+                    accept="image/*"
+                    className="form-input"
+                    onChange={handleScreenshotChange}
+                  />
+                  {screenshotPreview && (
+                    <img
+                      src={screenshotPreview}
+                      alt="Screenshot preview"
+                      style={{ marginTop: 8, maxHeight: 120, borderRadius: 8, border: '1px solid var(--border-color)' }}
+                    />
+                  )}
+                </div>
+
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={primaryBtnStyle}
+                  disabled={submitting || !selectedPackage}
+                >
+                  {submitting
+                    ? '⏳ Placing Order...'
+                    : `🛒 Place Order${selectedPackage ? ` (Rs. ${selectedPackage.price})` : ''}`}
                 </button>
-              )
-            })}
-          </div>
-        </div>
-
-        {/* Manual Top-Up Details Form */}
-        <form
-          onSubmit={handleSubmit}
-          style={{
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border-color)',
-            borderRadius: 'var(--radius-lg)',
-            padding: '24px 22px',
-          }}
-        >
-          <h2 style={{ fontSize: '1.08rem', margin: '0 0 16px', color: d.heading_color }}>
-            2. Enter Top-Up Details — <span style={{ color: 'var(--primary-cyan)' }}>{activeGame.name}</span>
-          </h2>
-
-          {activeGame.needsCustomGameName && (
-            <div className="form-group" style={{ marginBottom: 14 }}>
-              <label htmlFor="support-custom-game" style={{ display: 'block', marginBottom: 6, fontWeight: 600 }}>
-                Game Name *
-              </label>
-              <input
-                id="support-custom-game"
-                type="text"
-                className="form-control"
-                value={customGameName}
-                onChange={e => setCustomGameName(e.target.value)}
-                placeholder="Enter game name (e.g. Clash of Clans, Genshin Impact, Valorant)"
-                required
-              />
-            </div>
-          )}
-
-          <div className="form-group" style={{ marginBottom: 14 }}>
-            <label htmlFor="support-player-uid" style={{ display: 'block', marginBottom: 6, fontWeight: 600 }}>
-              {activeGame.uidLabel} *
-            </label>
-            <input
-              id="support-player-uid"
-              type="text"
-              className="form-control"
-              value={playerUid}
-              onChange={e => setPlayerUid(e.target.value)}
-              placeholder={activeGame.uidPlaceholder}
-              required
-            />
-          </div>
-
-          {activeGame.needsZoneId && (
-            <div className="form-group" style={{ marginBottom: 14 }}>
-              <label htmlFor="support-zone-id" style={{ display: 'block', marginBottom: 6, fontWeight: 600 }}>
-                {activeGame.zoneLabel} *
-              </label>
-              <input
-                id="support-zone-id"
-                type="text"
-                className="form-control"
-                value={zoneId}
-                onChange={e => setZoneId(e.target.value)}
-                placeholder={activeGame.zonePlaceholder}
-                required
-              />
-            </div>
-          )}
-
-          <div className="form-group" style={{ marginBottom: 14 }}>
-            <label htmlFor="support-topup-details" style={{ display: 'block', marginBottom: 6, fontWeight: 600 }}>
-              Required Top-Up Details (Diamonds / UC / Package) *
-            </label>
-            <textarea
-              id="support-topup-details"
-              className="form-control"
-              rows={3}
-              value={topupDetails}
-              onChange={e => setTopupDetails(e.target.value)}
-              placeholder={activeGame.detailsPlaceholder}
-              required
-              style={{ resize: 'vertical' }}
-            />
-          </div>
-
-          <div className="form-group" style={{ marginBottom: 18 }}>
-            <label htmlFor="support-extra-note" style={{ display: 'block', marginBottom: 6, fontWeight: 600 }}>
-              Extra Note (Optional)
-            </label>
-            <input
-              id="support-extra-note"
-              type="text"
-              className="form-control"
-              value={note}
-              onChange={e => setNote(e.target.value)}
-              placeholder="e.g. In-game nickname or preferred payment method (eSewa / Khalti / Fonepay)"
-            />
-          </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-            <button type="submit" className="btn btn-primary" style={primaryBtnStyle}>
-              💬 Submit & Open WhatsApp Support
-            </button>
-            {lastWhatsappUrl && (
-              <a
-                href={lastWhatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-outline btn-sm"
-                style={{ textDecoration: 'none' }}
-              >
-                Click here if WhatsApp didn&apos;t open →
-              </a>
+              </form>
             )}
-          </div>
-        </form>
+          </>
+        )}
       </main>
 
       <Footer siteDesign={d} siteInfo={siteInfo} />
 
-      {authModal && <AuthModal mode={authModal} onClose={() => setAuthModal(null)} />}
-      {showProfile && <UserProfileModal ordersOnly={showProfile === 'orders'} onClose={() => setShowProfile(false)} />}
-      {showTrackOrder && <OrderTrackModal onClose={() => setShowTrackOrder(false)} onOpenAuth={mode => setAuthModal(mode)} />}
+      {authModal && (
+        <AuthModal
+          mode={authModal}
+          onClose={() => setAuthModal(null)}
+        />
+      )}
+      {showProfile && (
+        <UserProfileModal
+          ordersOnly={showProfile === 'orders'}
+          onClose={() => setShowProfile(false)}
+          siteInfo={siteInfo}
+        />
+      )}
+      {showTrackOrder && (
+        <OrderTrackModal
+          onClose={() => setShowTrackOrder(false)}
+          onOpenAuth={mode => setAuthModal(mode)}
+          siteInfo={siteInfo}
+        />
+      )}
     </div>
   )
 }

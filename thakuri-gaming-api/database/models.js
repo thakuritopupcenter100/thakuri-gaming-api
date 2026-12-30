@@ -127,6 +127,7 @@ const OrderSchema = new Schema({
     last_webhook_event_id: { type: String, default: null },
     last_webhook_at: { type: Date, default: null },
     was_on_hold: { type: Boolean, default: false },
+    order_type: { type: String, enum: ['auto', 'customer_support'], default: 'auto', index: true },
     manual_topup_confirmed: { type: Boolean, default: false },
     manual_topup_confirmed_at: { type: Date, default: null },
     manual_topup_confirmed_by: { type: String, default: null },

@@ -357,7 +357,7 @@ router.put('/orders/:id/verify-payment', async (req, res) => {
         }
 
         let autoDispatchResult = null;
-        if (action === 'verify' && !order.supplier_order_id && order.status !== 'on_hold') {
+        if (action === 'verify' && order.order_type !== 'customer_support' && !order.supplier_order_id && order.status !== 'on_hold') {
             autoDispatchResult = await supplierService.runAutoDispatchAfterVerification(order, 'Admin verify');
         }
 
@@ -585,6 +585,13 @@ router.post('/orders/:id/dispatch-supplier', async (req, res) => {
             return res.status(404).json({ success: false, error: 'Order not found.' });
         }
 
+        if (order.order_type === 'customer_support') {
+            return res.status(400).json({
+                success: false,
+                error: 'Customer Support Top-Up orders are manual-only and cannot be dispatched to Matrix API.'
+            });
+        }
+
         if (order.payment_verified !== 'verified') {
             return res.status(400).json({
                 success: false,
@@ -617,6 +624,13 @@ router.post('/orders/:id/check-supplier-status', async (req, res) => {
         const order = await Order.findOne({ id: orderId }).select('+account_password');
         if (!order) {
             return res.status(404).json({ success: false, error: 'Order not found.' });
+        }
+
+        if (order.order_type === 'customer_support') {
+            return res.status(400).json({
+                success: false,
+                error: 'Customer Support Top-Up orders are manual-only and cannot be dispatched to Matrix API.'
+            });
         }
 
         const result = await supplierService.checkOrderStatus(order);

@@ -6,7 +6,7 @@ import { createOrderSocket } from '../utils/wsClient.js'
 import { getAuthorizedMediaUrl } from '../utils/mediaUrl.js'
 import { formatNepalDateTime } from '../utils/dateFormat.js'
 
-export default function UserProfileModal({ onClose, ordersOnly = false }) {
+export default function UserProfileModal({ onClose, ordersOnly = false, siteInfo = null }) {
   const { currentUser } = useAuth()
   const { showToast } = useToast()
   const [orders, setOrders] = useState([])
@@ -105,6 +105,29 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
     return formatNepalDateTime(dateStr)
   }
 
+  const whatsappNumber = (siteInfo?.whatsapp || '9717877741').replace(/\D/g, '')
+  function isCustomerSupportPending(o) {
+    return Boolean(o && o.order_type === 'customer_support' && o.status === 'pending')
+  }
+  function buildSupportWhatsappUrl(o) {
+    const lines = [
+      'Hello THAKURI GAMING STORE, I need help with my Customer Support Top-Up order:',
+      `Order ID: #${o.id}`,
+      `Game: ${o.game_name}`,
+      `Package: ${o.package_name}`,
+      `Player UID: ${o.player_id}`,
+    ]
+    if (o.server_id) lines.push(`Zone ID: ${o.server_id}`)
+    lines.push(`Amount: Rs. ${o.price}`)
+    return `https://wa.me/977${whatsappNumber}?text=${encodeURIComponent(lines.join('\n'))}`
+  }
+  function handleOrderClick(o) {
+    if (isCustomerSupportPending(o)) {
+      window.open(buildSupportWhatsappUrl(o), '_blank', 'noopener,noreferrer')
+    }
+    setSelectedOrder(o)
+  }
+
   if (!currentUser) return null
 
   return (
@@ -146,7 +169,7 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
             {orders.map(o => (
               <div
                 key={o.id}
-                onClick={() => setSelectedOrder(o)}
+                onClick={() => handleOrderClick(o)}
                 className="order-summary-row"
                 style={{
                   background: 'rgba(255,255,255,0.03)',
@@ -175,6 +198,11 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: 2, wordBreak: 'break-word' }}>
                       <span style={{ fontFamily: 'monospace', color: 'var(--primary-cyan)' }}>#{o.id}</span> • Player: <span style={{ fontFamily: 'monospace' }}>{o.player_id}</span>
                     </div>
+                    {isCustomerSupportPending(o) && (
+                      <div style={{ fontSize: '0.74rem', color: '#4ade80', marginTop: 3, fontWeight: 700 }}>
+                        💬 Customer Support • Tap to open WhatsApp (#{o.id})
+                      </div>
+                    )}
                     {o.admin_notes && (
                       <div style={{ fontSize: '0.74rem', color: 'var(--accent-gold)', marginTop: 3, wordBreak: 'break-word' }}>
                         💬 Admin: {o.admin_notes}
@@ -257,6 +285,17 @@ export default function UserProfileModal({ onClose, ordersOnly = false }) {
 
             {/* Payment & Supplier Verification Status */}
             <div style={{ marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {isCustomerSupportPending(selectedOrder) && (
+                <a
+                  href={buildSupportWhatsappUrl(selectedOrder)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary"
+                  style={{ textDecoration: 'none', textAlign: 'center', fontWeight: 700 }}
+                >
+                  💬 Open WhatsApp Support (Order #{selectedOrder.id})
+                </a>
+              )}
               {selectedOrder.payment_method !== 'wallet' && (
                 <div style={{
                   background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)',

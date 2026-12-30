@@ -67,6 +67,9 @@ export const gamesAPI = {
   getAll: () =>
     api.get('/api/games'),
 
+  getSupportCatalog: () =>
+    api.get('/api/games/support-catalog'),
+
   getBySlug: (slug) =>
     api.get(`/api/games/${slug}`),
 

@@ -251,7 +251,7 @@ class SupplierService {
      * Run auto-dispatch after payment verification and persist/log any failure reason.
      */
     async runAutoDispatchAfterVerification(order, contextLabel = 'Post-verification') {
-        if (!order || order.supplier_order_id || order.status === 'on_hold') {
+        if (!order || order.order_type === 'customer_support' || order.supplier_order_id || order.status === 'on_hold') {
             return null;
         }
         try {
@@ -648,6 +648,14 @@ class SupplierService {
             return {
                 success: false,
                 message: 'Payment must be verified before supplier dispatch.'
+            };
+        }
+
+        if (order.order_type === 'customer_support') {
+            return {
+                success: false,
+                code: 'CUSTOMER_SUPPORT_MANUAL_ONLY',
+                message: 'Customer Support Top-Up orders are manual-only and never dispatched to Matrix API.'
             };
         }
 

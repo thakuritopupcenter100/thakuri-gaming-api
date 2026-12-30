@@ -623,7 +623,25 @@ export default function AdminOrders() {
                           onError={e => { e.target.style.display = 'none' }}
                         />
                         <div>
-                          <div style={{ fontWeight: 700 }}>{o.game_name}</div>
+                          <div style={{ fontWeight: 700 }}>
+                            {o.game_name}
+                            {o.order_type === 'customer_support' && (
+                              <span
+                                style={{
+                                  marginLeft: 6,
+                                  fontSize: '0.68rem',
+                                  padding: '2px 6px',
+                                  borderRadius: 999,
+                                  background: 'rgba(0, 240, 255, 0.16)',
+                                  color: 'var(--primary-cyan)',
+                                  fontWeight: 700,
+                                  verticalAlign: 'middle',
+                                }}
+                              >
+                                💬 Customer Support
+                              </span>
+                            )}
+                          </div>
                           <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{o.package_name}</div>
                         </div>
                       </div>
@@ -690,7 +708,7 @@ export default function AdminOrders() {
                         {(o.status === 'pending' || o.status === 'processing' || o.status === 'on_hold') && (
                           <button type="button" className="btn btn-sm btn-danger" onClick={() => updateStatus(o.id, 'cancelled')}>❌ Cancel</button>
                         )}
-                        {o.status === 'processing' && o.payment_verified === 'verified' && !['DISPATCHING', 'TIMEOUT_UNKNOWN', 'RECEIVED', 'PROCESSING', 'PENDING', 'SUCCESS'].includes(o.supplier_status) && (
+                        {o.order_type !== 'customer_support' && o.status === 'processing' && o.payment_verified === 'verified' && !['DISPATCHING', 'TIMEOUT_UNKNOWN', 'RECEIVED', 'PROCESSING', 'PENDING', 'SUCCESS'].includes(o.supplier_status) && (
                           <button
                             type="button"
                             className="btn btn-sm btn-primary"

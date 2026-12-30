@@ -131,6 +131,55 @@ router.get('/', async (req, res) => {
     }
 });
 
+// Get Customer Support Top-Up catalog (strictly Free Fire Level Up Pass only, PUBG Mobile, Mobile Legends, Blood Strike)
+const SUPPORT_TOPUP_GAME_IDS = [3, 4, 5, 6];
+
+router.get('/support-catalog', async (req, res) => {
+    try {
+        const games = await Game.find({
+            id: { $in: SUPPORT_TOPUP_GAME_IDS },
+            is_active: 1
+        }).sort({ sort_order: 1, id: 1 }).lean();
+
+        const gameIds = games.map(g => g.id);
+        const allPackages = await Package.find({
+            game_id: { $in: gameIds },
+            is_active: 1
+        }).sort({ sort_order: 1, price: 1 }).lean();
+
+        const formattedGames = games.map(game => {
+            const rawPkgs = allPackages.filter(p => p.game_id === game.id);
+            const sorted = sortGamePackages(game, rawPkgs).map(p => {
+                const safe = { ...p };
+                for (const f of INTERNAL_PACKAGE_FIELDS) delete safe[f];
+                safe.is_available = true;
+                safe.availability_status = 'AVAILABLE';
+                safe.availability_message = null;
+                return safe;
+            });
+            return {
+                ...game,
+                is_available: sorted.length > 0,
+                available_package_count: sorted.length,
+                availability_status: 'MANUAL_SUPPORT',
+                packages: sorted
+            };
+        });
+
+        const siteSettings = await SiteSettings.findOne({ id: 1 }).lean();
+        const ordersPaused = Boolean(siteSettings && Number(siteSettings.orders_paused) === 1);
+
+        res.json({
+            success: true,
+            orders_paused: ordersPaused,
+            games: formattedGames
+        });
+    } catch (err) {
+        console.error('Fetch support catalog error:', err);
+        res.status(500).json({ success: false, error: 'Failed to fetch customer support catalog' });
+    }
+});
+
 // Get single game with packages by slug
 router.get('/:slug', async (req, res) => {
     try {

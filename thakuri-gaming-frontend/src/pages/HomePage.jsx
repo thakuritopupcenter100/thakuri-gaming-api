@@ -448,7 +448,7 @@ export default function HomePage() {
                     💬 Manual Support
                   </span>
                   <h3 className="game-name">CONTACT CUSTOMER SUPPORT ONLY TOP UP</h3>
-                  <p className="game-category">Free Fire • PUBG • MLBB • Blood Strike • Other Games</p>
+                  <p className="game-category">Free Fire (Level Up Pass) • PUBG • MLBB • Blood Strike</p>
                   <div className="game-card-footer">
                     <span className="instant-tag">● Direct WhatsApp Top-Up</span>
                     <button
@@ -662,6 +662,7 @@ export default function HomePage() {
         <UserProfileModal
           ordersOnly={showProfile === 'orders'}
           onClose={() => setShowProfile(false)}
+          siteInfo={siteInfo}
         />
       )}
       {showTrackOrder && (

@@ -60,10 +60,16 @@ router.post('/', orderSubmitLimiter, authMiddleware, upload.single('screenshot')
             account_password,
             payment_method,
             transaction_code,
+            order_type,
             customer_name,
             customer_phone,
             customer_email
         } = req.body;
+
+        const resolvedOrderType = String(order_type || '').trim() === 'customer_support'
+            ? 'customer_support'
+            : 'auto';
+        const SUPPORT_GAME_IDS = [3, 4, 5, 6];
 
         // Validation
         if (!game_id || !package_id || !player_id || !payment_method) {
@@ -86,8 +92,18 @@ router.post('/', orderSubmitLimiter, authMiddleware, upload.single('screenshot')
             return res.status(404).json({ success: false, error: 'Selected game is not available.' });
         }
 
-        const isRoblox = /^(roblox|robux(-code)?)$/i.test(String(game.slug || '').trim()) || /roblox|robux/i.test(String(game.name || ''));
-        const resolvedPassword = String(account_password || (isRoblox ? server_id : '') || '').trim();
+        if (resolvedOrderType === 'customer_support' && !SUPPORT_GAME_IDS.includes(Number(game.id))) {
+            return res.status(400).json({
+                success: false,
+                error: 'Selected game is not enabled for Customer Support Top-Up.'
+            });
+        }
+
+        const isRoblox = resolvedOrderType !== 'customer_support' &&
+            (/^(roblox|robux(-code)?)$/i.test(String(game.slug || '').trim()) || /roblox|robux/i.test(String(game.name || '')));
+        const resolvedPassword = resolvedOrderType === 'customer_support'
+            ? ''
+            : String(account_password || (isRoblox ? server_id : '') || '').trim();
 
         if (isRoblox && !resolvedPassword) {
             return res.status(400).json({
@@ -113,13 +129,15 @@ router.post('/', orderSubmitLimiter, authMiddleware, upload.single('screenshot')
             return res.status(404).json({ success: false, error: 'Selected package is not available.' });
         }
 
-        const pkgAvail = getPackageAvailability(pkg, game);
-        if (!pkgAvail.available) {
-            return res.status(400).json({
-                success: false,
-                unavailable: true,
-                error: pkgAvail.message || 'Currently unavailable for top-up.'
-            });
+        if (resolvedOrderType !== 'customer_support') {
+            const pkgAvail = getPackageAvailability(pkg, game);
+            if (!pkgAvail.available) {
+                return res.status(400).json({
+                    success: false,
+                    unavailable: true,
+                    error: pkgAvail.message || 'Currently unavailable for top-up.'
+                });
+            }
         }
 
         const userId = req.user.id;
@@ -201,7 +219,8 @@ router.post('/', orderSubmitLimiter, authMiddleware, upload.single('screenshot')
             transaction_code_normalized: normalizedTxn,
             screenshot_path: screenshotPath,
             payment_verified: 'unverified',
-            status: 'pending'
+            status: 'pending',
+            order_type: resolvedOrderType
         });
 
         const createdOrder = await Order.findOne({ id: orderId }).lean();
