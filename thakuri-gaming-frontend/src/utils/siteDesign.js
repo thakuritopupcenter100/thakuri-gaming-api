@@ -410,7 +410,7 @@ export function getBannerInlineStyle(design) {
     borderColor: hexToRgba(d.banner_border_color || d.primary_color, 0.6),
     textAlign: d.banner_text_align === 'left' ? 'left' : 'center',
     boxShadow: d.card_glow_enabled
-      ? `0 0 32px ${hexToRgba(d.banner_border_color || d.primary_color, 0.25)}, 0 0 60px ${hexToRgba(d.accent_pink, 0.12)}, inset 0 0 42px ${hexToRgba(d.primary_color, 0.08)}`
+      ? `0 0 32px ${hexToRgba(d.banner_border_color || d.primary_color, 0.25)}, 0 0 60px ${hexToRgba(d.accent_pink, 0.12)}`
       : '0 8px 24px rgba(0,0,0,0.35)',
   }
 
@@ -420,10 +420,8 @@ export function getBannerInlineStyle(design) {
     style.backgroundSize = 'cover'
     style.backgroundPosition = 'center'
     style.backgroundRepeat = 'no-repeat'
-  } else if (d.design_preset === 'minimal') {
-    style.background = hexToRgba(d.card_bg_color, 0.92)
-  } else if (d.design_preset === 'neon-glow') {
-    style.background = `radial-gradient(circle at 12% 18%, ${hexToRgba(d.primary_color, 0.34)} 0%, transparent 48%), radial-gradient(circle at 88% 82%, ${hexToRgba(d.accent_pink, 0.32)} 0%, transparent 50%), linear-gradient(135deg, ${d.bg_color} 0%, ${d.card_bg_color} 55%, #1a0d38 100%)`
+  } else {
+    style.background = '#000000'
   }
 
   return style

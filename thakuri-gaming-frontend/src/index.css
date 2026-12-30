@@ -828,19 +828,12 @@ img, svg, video, canvas {
   width: 100%;
   min-height: 170px;
   margin: 0;
-  background:
-    linear-gradient(rgba(0, 242, 254, 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(0, 242, 254, 0.05) 1px, transparent 1px),
-    radial-gradient(circle at 12% 18%, rgba(0, 242, 254, 0.28) 0%, transparent 45%),
-    radial-gradient(circle at 88% 82%, rgba(255, 0, 127, 0.24) 0%, transparent 48%),
-    radial-gradient(circle at 50% 50%, rgba(139, 92, 246, 0.2) 0%, transparent 65%),
-    linear-gradient(135deg, #070b1e 0%, #0d1636 48%, #1a0d38 100%);
-  background-size: 26px 26px, 26px 26px, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  background: #000000;
+  background-image: none;
   border: 2px solid rgba(0, 242, 254, 0.55);
   box-shadow:
     0 0 32px rgba(0, 242, 254, 0.22),
-    0 0 60px rgba(139, 92, 246, 0.16),
-    inset 0 0 42px rgba(0, 242, 254, 0.08);
+    0 0 60px rgba(139, 92, 246, 0.16);
 }
 
 .ff-compact-banner::before,
