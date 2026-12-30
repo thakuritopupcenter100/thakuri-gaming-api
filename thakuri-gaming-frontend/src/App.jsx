@@ -4,6 +4,7 @@ import { ToastProvider } from './context/ToastContext.jsx'
 import { PwaProvider } from './context/PwaContext.jsx'
 import HomePage from './pages/HomePage.jsx'
 import AdminPage from './pages/AdminPage.jsx'
+import SupportTopupPage from './pages/SupportTopupPage.jsx'
 import ToastContainer from './components/ToastContainer.jsx'
 import PwaInstallPrompt from './components/PwaInstallPrompt.jsx'
 
@@ -46,6 +47,7 @@ function App() {
         <PwaProvider>
           <Routes>
             <Route path="/" element={<HomePage />} />
+            <Route path="/support-topup" element={<SupportTopupPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/admin/*" element={<AdminPage />} />
             <Route path="*" element={<NotFoundPage />} />

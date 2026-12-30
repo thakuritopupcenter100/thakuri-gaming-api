@@ -1,4 +1,5 @@
 ﻿import { useState, useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 import Navbar from '../components/Navbar.jsx'
 import Footer from '../components/Footer.jsx'
 import AuthModal from '../components/AuthModal.jsx'
@@ -94,6 +95,7 @@ export default function HomePage() {
   const [noticePopupDismissed, setNoticePopupDismissed] = useState(false)
   const { showToast } = useToast()
   const { currentUser } = useAuth()
+  const navigate = useNavigate()
 
   useEffect(() => {
     if (!currentUser) return
@@ -419,11 +421,52 @@ export default function HomePage() {
             <div className="loading-spinner"><div className="spinner"></div> Loading games...</div>
           ) : (
             <div className="games-grid">
-              {games.length === 0 ? (
-                <div style={{ gridColumn: '1/-1', textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
-                  No games available yet.
+              <div
+                key="contact-support-topup"
+                className="game-card"
+                role="button"
+                tabIndex={0}
+                onClick={() => navigate('/support-topup')}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    navigate('/support-topup')
+                  }
+                }}
+                style={{ cursor: 'pointer', borderColor: 'rgba(0, 240, 255, 0.5)' }}
+              >
+                <div className="game-card-media">
+                  <img
+                    src="/assets/logo.png"
+                    alt="CONTACT CUSTOMER SUPPORT ONLY TOP UP"
+                    onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = '/assets/games/freefire.svg' }}
+                    style={{ objectFit: 'contain', padding: '16px', background: 'linear-gradient(135deg, #13203d, #0b1224)' }}
+                  />
                 </div>
-              ) : games.map(game => {
+                <div className="game-card-content">
+                  <span className="game-badge" style={{ background: 'rgba(0, 240, 255, 0.18)', color: 'var(--primary-cyan)' }}>
+                    💬 Manual Support
+                  </span>
+                  <h3 className="game-name">CONTACT CUSTOMER SUPPORT ONLY TOP UP</h3>
+                  <p className="game-category">Free Fire • PUBG • MLBB • Blood Strike • Other Games</p>
+                  <div className="game-card-footer">
+                    <span className="instant-tag">● Direct WhatsApp Top-Up</span>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={primaryBtnStyle}
+                    >
+                      Top-Up
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {games.filter(g => g.slug !== 'all-mix').length === 0 ? (
+                <div style={{ gridColumn: '1/-1', textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
+                  No other games available yet.
+                </div>
+              ) : games.filter(g => g.slug !== 'all-mix').map(game => {
                 const gameUnavailable = game.is_available === false
                 const cardDisabled = ordersPaused || gameUnavailable
                 return (
