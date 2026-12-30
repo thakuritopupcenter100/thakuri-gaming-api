@@ -17,10 +17,10 @@ export default function Footer({ siteDesign, siteInfo }) {
         <div className="footer-grid">
           <div className="footer-col">
             <img
-              src={d.logo_url || '/assets/logo.svg'}
+              src={d.logo_url || '/assets/logo.png'}
               alt="Logo"
               style={{ height: Math.max(36, d.logo_height), marginBottom: 15, borderRadius: logoRadius, objectFit: 'contain' }}
-              onError={e => { e.currentTarget.src = '/assets/logo.svg' }}
+              onError={e => { e.currentTarget.src = '/assets/logo.png' }}
             />
             <p style={{ color: d.muted_text_color }}>
               {d.footer_desc}

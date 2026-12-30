@@ -21,7 +21,7 @@ export default function Navbar({ onOpenAuth, onOpenProfile, onOpenOrders, onOpen
   const primaryBtnStyle = getPrimaryButtonStyle(d)
   const whatsappNumber = siteInfo?.whatsapp || '9717877741'
   const facebookHandle = siteInfo?.facebook || 'THAKURITOPUPCENTER100'
-  const logoSrc = d.logo_url || '/assets/logo.svg'
+  const logoSrc = d.logo_url || '/assets/logo.png'
 
   function handleLogout() {
     logout()

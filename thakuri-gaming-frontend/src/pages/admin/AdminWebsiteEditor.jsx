@@ -486,7 +486,7 @@ export default function AdminWebsiteEditor({ editorToken, onEditorLocked, onAuth
                     style={{ maxWidth: 320, cursor: 'pointer' }}
                   />
                   {uploadingSlot === 'logo' && <span style={{ color: 'var(--primary-cyan)', fontSize: '0.85rem' }}>Uploading...</span>}
-                  <button type="button" className="btn btn-outline btn-sm" onClick={() => updateField('logo_url', '/assets/logo.svg')}>
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => updateField('logo_url', '/assets/logo.png')}>
                     ↺ Use Default Logo
                   </button>
                 </div>
@@ -495,18 +495,18 @@ export default function AdminWebsiteEditor({ editorToken, onEditorLocked, onAuth
                   style={{ marginTop: 8 }}
                   value={design.logo_url}
                   onChange={e => updateField('logo_url', e.target.value)}
-                  placeholder="/assets/logo.svg or https://..."
+                  placeholder="/assets/logo.png or https://..."
                 />
                 <div style={{ marginTop: 12, padding: 14, background: 'rgba(255,255,255,0.04)', borderRadius: 10, display: 'inline-flex', alignItems: 'center', gap: 10 }}>
                   <img
-                    src={design.logo_url || '/assets/logo.svg'}
+                    src={design.logo_url || '/assets/logo.png'}
                     alt="Logo Preview"
                     style={{
                       height: `${design.logo_height}px`,
                       borderRadius: design.logo_radius === 'circle' ? '50%' : design.logo_radius === 'rounded' ? '10px' : '0px',
                       objectFit: 'contain',
                     }}
-                    onError={e => { e.currentTarget.src = '/assets/logo.svg' }}
+                    onError={e => { e.currentTarget.src = '/assets/logo.png' }}
                   />
                   {design.show_logo_text && (
                     <span style={{ fontFamily: 'var(--font-heading)', fontWeight: 800, color: design.primary_color, fontSize: '1.05rem' }}>

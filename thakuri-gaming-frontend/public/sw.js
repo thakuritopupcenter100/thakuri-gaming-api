@@ -1,9 +1,11 @@
-const CACHE_NAME = 'thakuri-pwa-v1'
+const CACHE_NAME = 'thakuri-pwa-v2'
 const APP_SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/assets/logo.svg',
+  '/assets/logo.png',
+  '/icons/favicon-48x48.png',
+  '/icons/apple-touch-icon.png',
   '/icons/pwa-192x192.png',
   '/icons/pwa-512x512.png',
 ]

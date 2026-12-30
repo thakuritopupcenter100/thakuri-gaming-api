@@ -11,7 +11,7 @@ export const DEFAULT_SITE_DESIGN = Object.freeze({
   games_section_title: 'Choose Your Game',
 
   // 2. Logo
-  logo_url: '/assets/logo.svg',
+  logo_url: '/assets/logo.png',
   logo_height: 42,
   logo_radius: 'none',
   show_logo_text: false,
@@ -216,6 +216,9 @@ export function normalizeCustomerBrandText(value) {
   return value
     .replace(/THAKURI\s*TOP\s*-?\s*UP\s*CENTER\s*100/gi, 'THAKURI GAMING STORE')
     .replace(/THAKURI\s*TOP\s*-?\s*UP\s*CENTER/gi, 'THAKURI GAMING STORE')
+    .replace(/\bTHAKURI\s+STORE\b/gi, match =>
+      match === match.toLowerCase() ? 'thakuri gaming store' : 'THAKURI GAMING STORE'
+    )
     .replace(/thakuri\s*top\s*-?\s*up/gi, match =>
       match === match.toLowerCase() ? 'thakuri gaming store' : 'THAKURI GAMING STORE'
     )
@@ -227,8 +230,12 @@ export function normalizeCustomerBrandText(value) {
 export function normalizeCustomerSiteDesign(raw) {
   const merged = mergeSiteDesign(raw)
   const hadLegacyHeroMain = /THAKURI\s*TOP\s*-?\s*UP\s*CENTER/i.test(merged.hero_main_text || '')
+  const normalizedLogoUrl = !merged.logo_url || merged.logo_url === '/assets/logo.svg'
+    ? '/assets/logo.png'
+    : merged.logo_url
   return {
     ...merged,
+    logo_url: normalizedLogoUrl,
     logo_text: normalizeCustomerBrandText(merged.logo_text),
     hero_top_text: normalizeCustomerBrandText(merged.hero_top_text),
     hero_main_text: normalizeCustomerBrandText(merged.hero_main_text),

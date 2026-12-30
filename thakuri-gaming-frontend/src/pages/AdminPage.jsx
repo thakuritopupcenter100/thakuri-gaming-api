@@ -263,7 +263,7 @@ export default function AdminPage() {
       {/* Sidebar */}
       <aside className="admin-sidebar">
         <div className="admin-brand">
-          <img src="/assets/logo.svg" alt="Logo" onError={e => e.target.style.display='none'} />
+          <img src="/assets/logo.png" alt="Logo" onError={e => e.target.style.display='none'} />
           <div>
             <div style={{ fontFamily: 'var(--font-heading)', fontWeight: 800, fontSize: '0.95rem', color: 'var(--primary-cyan)' }}>
               THAKURI TOPUP

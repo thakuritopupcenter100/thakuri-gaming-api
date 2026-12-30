@@ -147,10 +147,10 @@ export default function CustomerSitePreview({ design, onClose }) {
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <img
-                  src={d.logo_url || '/assets/logo.svg'}
+                  src={d.logo_url || '/assets/logo.png'}
                   alt="Logo"
                   style={{ height: `${Math.min(isMobile ? 42 : 72, d.logo_height)}px`, width: 'auto', borderRadius: logoRadius, objectFit: 'contain' }}
-                  onError={e => { e.currentTarget.src = '/assets/logo.svg' }}
+                  onError={e => { e.currentTarget.src = '/assets/logo.png' }}
                 />
                 {d.show_logo_text && (
                   <span style={{ fontFamily: 'var(--font-heading)', fontWeight: 800, color: d.primary_color, fontSize: '1rem' }}>
@@ -389,10 +389,10 @@ export default function CustomerSitePreview({ design, onClose }) {
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
                 <img
-                  src={d.logo_url || '/assets/logo.svg'}
+                  src={d.logo_url || '/assets/logo.png'}
                   alt="Footer Logo"
                   style={{ height: 34, borderRadius: logoRadius, objectFit: 'contain' }}
-                  onError={e => { e.currentTarget.src = '/assets/logo.svg' }}
+                  onError={e => { e.currentTarget.src = '/assets/logo.png' }}
                 />
                 {d.show_logo_text && (
                   <strong style={{ color: d.primary_color }}>{d.logo_text}</strong>
