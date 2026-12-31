@@ -219,7 +219,11 @@ export default function AdminPage() {
               className="pwa-guide-icon"
             />
             <h3>Install THAKURI GAMING STORE Admin</h3>
-            <p>Add the Admin Panel as a separate app on your home screen.</p>
+            <p>
+              {pwa.canNativeInstall
+                ? 'Install the Admin Panel as a standalone app.'
+                : 'Automatic install prompt is not available in this browser. Follow these manual steps:'}
+            </p>
           </div>
 
           {pwa.isIos ? (
@@ -231,19 +235,19 @@ export default function AdminPage() {
                 Scroll down and tap <strong>&quot;Add to Home Screen&quot;</strong>.
               </li>
               <li>
-                Confirm the name <strong>THAKURI GAMING STORE Admin</strong> and tap <strong>&quot;Add&quot;</strong>.
+                Confirm <strong>THAKURI GAMING STORE Admin</strong> and tap <strong>&quot;Add&quot;</strong>.
               </li>
             </ol>
           ) : (
             <ol className="pwa-guide-steps">
               <li>
-                In Chrome / Edge, tap the <strong>⋮ Menu</strong> in the top-right corner.
+                <strong>Desktop (Chrome / Edge):</strong> Click the <strong>Install icon (⊕)</strong> in the address bar, or open <strong>⋮ Menu → Cast, save, and share → Install THAKURI GAMING STORE Admin</strong>.
               </li>
               <li>
-                Tap <strong>&quot;Install app&quot;</strong> or <strong>&quot;Add to Home screen&quot;</strong>.
+                <strong>Android (Chrome / Edge):</strong> Tap the <strong>⋮ Menu</strong> in the top-right corner and choose <strong>&quot;Install app&quot;</strong> or <strong>&quot;Add to Home screen&quot;</strong>.
               </li>
               <li>
-                Confirm <strong>&quot;Install&quot;</strong> — the Admin app icon will appear on your home screen!
+                <strong>Safari (Mac) / Other browsers:</strong> Use <strong>File → Add to Dock…</strong> in Safari, or open this link in Chrome/Edge to install as an app.
               </li>
             </ol>
           )}
@@ -428,8 +432,19 @@ export default function AdminPage() {
           ))}
         </div>
         <div className="admin-top-bar">
-          <div style={{ fontSize: '0.85rem', fontWeight: 700, color: ordersPaused ? '#fca5a5' : 'var(--accent-green)', paddingTop: 4 }}>
-            {ordersPaused ? '⏸ Service Temporarily Paused — All new orders stopped' : '● All Games Accepting Orders'}
+          <div className="admin-top-status-group">
+            <div style={{ fontSize: '0.85rem', fontWeight: 700, color: ordersPaused ? '#fca5a5' : 'var(--accent-green)', paddingTop: 4 }}>
+              {ordersPaused ? '⏸ Service Temporarily Paused — All new orders stopped' : '● All Games Accepting Orders'}
+            </div>
+            {pwa && !pwa.isStandalone && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm admin-install-top-btn"
+                onClick={pwa.triggerInstall}
+              >
+                📲 Install Admin App
+              </button>
+            )}
           </div>
           <div className="admin-top-actions">
             <div className="admin-editor-action">

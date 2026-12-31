@@ -1894,6 +1894,19 @@ select.form-input option { background: #0d1120; }
   gap: 12px;
   margin-bottom: 16px;
 }
+.admin-top-status-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.admin-install-top-btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
 .admin-top-actions {
   display: flex;
   flex-direction: column;

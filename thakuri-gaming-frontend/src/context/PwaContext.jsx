@@ -3,6 +3,14 @@ import { useToast } from './ToastContext.jsx'
 
 const PwaContext = createContext(null)
 
+let earlyDeferredPrompt = null
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault()
+    earlyDeferredPrompt = e
+  })
+}
+
 function checkIsStandalone() {
   if (typeof window === 'undefined') return false
   return (
@@ -22,7 +30,7 @@ function checkIsIos() {
 
 export function PwaProvider({ children }) {
   const { showToast } = useToast()
-  const [deferredPrompt, setDeferredPrompt] = useState(null)
+  const [deferredPrompt, setDeferredPrompt] = useState(() => earlyDeferredPrompt)
   const [isStandalone, setIsStandalone] = useState(checkIsStandalone)
   const [isIos] = useState(checkIsIos)
   const [showGuide, setShowGuide] = useState(false)
@@ -46,11 +54,13 @@ export function PwaProvider({ children }) {
 
     const onBeforeInstallPrompt = (e) => {
       e.preventDefault()
+      earlyDeferredPrompt = e
       setDeferredPrompt(e)
       setIsStandalone(false)
     }
 
     const onAppInstalled = () => {
+      earlyDeferredPrompt = null
       setDeferredPrompt(null)
       setShowGuide(false)
       setIsStandalone(true)
