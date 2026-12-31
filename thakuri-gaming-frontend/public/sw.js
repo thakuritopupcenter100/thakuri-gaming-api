@@ -63,11 +63,16 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // Never intercept other API, WebSocket, or uploaded media requests
+  // Never intercept API, WebSocket, uploaded media, or Admin PWA requests
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/ws') ||
-    url.pathname.startsWith('/uploads/')
+    url.pathname.startsWith('/uploads/') ||
+    url.pathname === '/admin' ||
+    url.pathname.startsWith('/admin/') ||
+    url.pathname === '/admin.html' ||
+    url.pathname === '/admin-manifest.webmanifest' ||
+    url.pathname === '/admin-sw.js'
   ) {
     return
   }

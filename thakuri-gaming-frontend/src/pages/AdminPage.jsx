@@ -222,7 +222,9 @@ export default function AdminPage() {
             <p>
               {pwa.canNativeInstall
                 ? 'Install the Admin Panel as a standalone app.'
-                : 'Automatic install prompt is not available in this browser. Follow these manual steps:'}
+                : pwa.isStandalone
+                  ? 'If you opened this inside the Customer Store app, open /admin in your browser to install the separate Admin app:'
+                  : 'Automatic install prompt is not available in this browser. Follow these manual steps:'}
             </p>
           </div>
 
@@ -289,16 +291,14 @@ export default function AdminPage() {
               {submitting ? 'Verifying...' : '🔑 Access Admin Panel'}
             </button>
           </form>
-          {pwa && !pwa.isStandalone && (
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              style={{ width: '100%', marginTop: 12 }}
-              onClick={pwa.triggerInstall}
-            >
-              📲 Install Admin App
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn btn-outline"
+            style={{ width: '100%', marginTop: 12, borderColor: 'var(--primary-cyan)', color: 'var(--primary-cyan)' }}
+            onClick={() => pwa?.triggerInstall()}
+          >
+            📲 Install Admin App
+          </button>
           <div style={{ textAlign: 'center', marginTop: 15 }}>
             <a href="/" className="admin-back-link">← Back to Store</a>
           </div>
@@ -366,13 +366,11 @@ export default function AdminPage() {
             </li>
           ))}
 
-          {pwa && !pwa.isStandalone && (
-            <li className="admin-nav-item">
-              <button onClick={pwa.triggerInstall} style={{ color: 'var(--primary-cyan)' }}>
-                📲 Install Admin App
-              </button>
-            </li>
-          )}
+          <li className="admin-nav-item">
+            <button onClick={() => pwa?.triggerInstall()} style={{ color: 'var(--primary-cyan)' }}>
+              📲 Install Admin App
+            </button>
+          </li>
 
           <li style={{ marginTop: 'auto', borderTop: '1px solid var(--border-color)', paddingTop: 10 }}>
             <div style={{ padding: '10px 16px', fontSize: '0.82rem', color: 'var(--text-dim)' }}>
@@ -398,16 +396,14 @@ export default function AdminPage() {
             </div>
           </div>
           <div className="admin-mobile-header-actions">
-            {pwa && !pwa.isStandalone && (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                style={{ minHeight: 36, padding: '6px 10px', fontSize: '0.76rem' }}
-                onClick={pwa.triggerInstall}
-              >
-                📲 Install
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              style={{ minHeight: 36, padding: '6px 10px', fontSize: '0.76rem' }}
+              onClick={() => pwa?.triggerInstall()}
+            >
+              📲 Install
+            </button>
             <button
               type="button"
               className="btn btn-outline btn-sm"
@@ -436,15 +432,13 @@ export default function AdminPage() {
             <div style={{ fontSize: '0.85rem', fontWeight: 700, color: ordersPaused ? '#fca5a5' : 'var(--accent-green)', paddingTop: 4 }}>
               {ordersPaused ? '⏸ Service Temporarily Paused — All new orders stopped' : '● All Games Accepting Orders'}
             </div>
-            {pwa && !pwa.isStandalone && (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm admin-install-top-btn"
-                onClick={pwa.triggerInstall}
-              >
-                📲 Install Admin App
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn btn-primary btn-sm admin-install-top-btn"
+              onClick={() => pwa?.triggerInstall()}
+            >
+              📲 Install Admin App
+            </button>
           </div>
           <div className="admin-top-actions">
             <div className="admin-editor-action">
