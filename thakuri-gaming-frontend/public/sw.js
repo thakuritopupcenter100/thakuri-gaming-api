@@ -1,4 +1,5 @@
-const CACHE_NAME = 'thakuri-pwa-v2'
+const CACHE_NAME = 'thakuri-pwa-v3'
+const API_CACHE_NAME = 'thakuri-pwa-api-v1'
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -9,6 +10,11 @@ const APP_SHELL = [
   '/icons/pwa-192x192.png',
   '/icons/pwa-512x512.png',
 ]
+const PUBLIC_CATALOG_API_PATHS = new Set([
+  '/api/games',
+  '/api/games/support-catalog',
+  '/api/info',
+])
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -20,11 +26,12 @@ self.addEventListener('install', (event) => {
 })
 
 self.addEventListener('activate', (event) => {
+  const validCaches = new Set([CACHE_NAME, API_CACHE_NAME])
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key.startsWith('thakuri-pwa-') && key !== CACHE_NAME)
+          .filter((key) => key.startsWith('thakuri-pwa-') && !validCaches.has(key))
           .map((key) => caches.delete(key))
       )
     )
@@ -39,7 +46,24 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url)
   if (url.origin !== self.location.origin) return
 
-  // Never intercept API, WebSocket, or uploaded media requests
+  // Network-first cache only for public read-only catalog/info endpoints
+  if (PUBLIC_CATALOG_API_PATHS.has(url.pathname)) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          const contentType = response?.headers?.get('content-type') || ''
+          if (response && response.ok && contentType.includes('application/json')) {
+            const copy = response.clone()
+            caches.open(API_CACHE_NAME).then((cache) => cache.put(request, copy))
+          }
+          return response
+        })
+        .catch(() => caches.match(request))
+    )
+    return
+  }
+
+  // Never intercept other API, WebSocket, or uploaded media requests
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/ws') ||

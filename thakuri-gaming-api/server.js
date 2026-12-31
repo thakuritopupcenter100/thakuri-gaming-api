@@ -48,6 +48,7 @@ const vercelOrigins = [
 ].filter(Boolean);
 
 const allowedOrigins = [
+    'https://thakuri-gaming-store.vercel.app',
     'https://thakuritopupcenter100.com',
     'https://www.thakuritopupcenter100.com',
     'http://localhost:3000',

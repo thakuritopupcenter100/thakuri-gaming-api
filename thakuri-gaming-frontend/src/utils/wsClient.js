@@ -1,8 +1,10 @@
+import { resolveApiBaseUrl } from '../services/api.js'
+
 /**
  * Lightweight auto-reconnecting WebSocket client for real-time order messages.
  */
 export function getWsUrl(token) {
-  const apiUrl = import.meta.env.VITE_API_URL || ''
+  const apiUrl = resolveApiBaseUrl()
   if (apiUrl) {
     const wsBase = apiUrl.replace(/^http/i, 'ws').replace(/\/$/, '')
     return `${wsBase}/ws?token=${encodeURIComponent(token)}`

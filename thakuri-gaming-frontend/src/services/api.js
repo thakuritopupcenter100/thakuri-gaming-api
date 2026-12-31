@@ -5,13 +5,38 @@
 
 import axios from 'axios'
 
+const PRODUCTION_API_URL = 'https://thakuri-gaming-store.vercel.app'
+const LOCAL_HOST_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i
+
+export function resolveApiBaseUrl() {
+  const configured = String(import.meta.env.VITE_API_URL || '').trim().replace(/\/$/, '')
+  const isBrowser = typeof window !== 'undefined'
+  const hostname = isBrowser ? window.location.hostname : ''
+  const protocol = isBrowser ? window.location.protocol : ''
+  const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1'
+
+  if (configured) {
+    // Never allow a localhost/127.0.0.1 API URL when running on a non-local domain (e.g. mobile PWA)
+    if (!isLocalHost && LOCAL_HOST_RE.test(configured)) {
+      return protocol === 'http:' || protocol === 'https:' ? '' : PRODUCTION_API_URL
+    }
+    return configured
+  }
+
+  if (isBrowser && protocol !== 'http:' && protocol !== 'https:') {
+    return PRODUCTION_API_URL
+  }
+
+  return ''
+}
+
 // Development मा Vite proxy use गर्छ (/api -> localhost:5000)
-// Production मा VITE_API_URL environment variable use गर्छ
-const BASE_URL = import.meta.env.VITE_API_URL || ''
+// Production मा same-origin (/api -> Vercel API) वा VITE_API_URL use गर्छ
+const BASE_URL = resolveApiBaseUrl()
 
 const api = axios.create({
   baseURL: BASE_URL,
-  timeout: 15000,
+  timeout: 25000,
   headers: {
     'Content-Type': 'application/json',
   },

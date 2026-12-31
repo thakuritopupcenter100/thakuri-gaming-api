@@ -8,7 +8,7 @@ import UserProfileModal from '../components/UserProfileModal.jsx'
 import OrderTrackModal from '../components/OrderTrackModal.jsx'
 import { useToast } from '../context/ToastContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
-import { gamesAPI, paymentAPI } from '../services/api.js'
+import { gamesAPI, paymentAPI, siteAPI } from '../services/api.js'
 import { getGameLogo } from '../utils/gameLogos.js'
 import { createOrderSocket } from '../utils/wsClient.js'
 import {
@@ -84,6 +84,7 @@ function NoticeCard({ d }) {
 export default function HomePage() {
   const [games, setGames] = useState([])
   const [gamesLoading, setGamesLoading] = useState(true)
+  const [gamesError, setGamesError] = useState(false)
   const [ordersPaused, setOrdersPaused] = useState(false)
   const [authModal, setAuthModal] = useState(null) // 'login' | 'register' | null
   const [topupGame, setTopupGame] = useState(null)
@@ -151,8 +152,7 @@ export default function HomePage() {
 
   async function fetchSiteInfo() {
     try {
-      const res = await fetch('/api/info', { cache: 'no-store' })
-      const data = await res.json()
+      const { data } = await siteAPI.getInfo()
       if (data && data.success) {
         setSiteInfo({
           ...data,
@@ -166,16 +166,45 @@ export default function HomePage() {
     } catch {}
   }
 
-  async function fetchGames() {
+  async function fetchGames(attempt = 0) {
+    const CACHE_KEY = 'tk_cached_games_v1'
+    if (attempt === 0) {
+      setGamesError(false)
+      try {
+        const cachedRaw = localStorage.getItem(CACHE_KEY)
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw)
+          if (Array.isArray(cached?.games) && cached.games.length > 0) {
+            gamesRef.current = cached.games
+            setGames(cached.games)
+            setGamesLoading(false)
+          }
+        }
+      } catch {}
+    }
+
     try {
       const { data } = await gamesAPI.getAll()
-      if (data.success) {
+      if (data.success && Array.isArray(data.games)) {
         gamesRef.current = data.games
         setGames(data.games)
         setOrdersPaused(Boolean(data.orders_paused))
+        setGamesError(false)
+        setGamesLoading(false)
+        try {
+          localStorage.setItem(CACHE_KEY, JSON.stringify({ games: data.games, updatedAt: Date.now() }))
+        } catch {}
+        return
       }
     } catch {
-      showToast('Error loading games', 'error')
+      if (attempt < 2) {
+        setTimeout(() => fetchGames(attempt + 1), 1500 * (attempt + 1))
+        return
+      }
+      setGamesError(true)
+      if (gamesRef.current.length === 0) {
+        showToast('Error loading games. Please check your internet connection.', 'error')
+      }
     }
     setGamesLoading(false)
   }
@@ -464,7 +493,21 @@ export default function HomePage() {
 
               {games.filter(g => g.slug !== 'all-mix').length === 0 ? (
                 <div style={{ gridColumn: '1/-1', textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
-                  No other games available yet.
+                  <p style={{ marginBottom: gamesError ? 14 : 0 }}>
+                    {gamesError ? 'Unable to load games right now. Please check your internet connection.' : 'No other games available yet.'}
+                  </p>
+                  {gamesError && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        setGamesLoading(true)
+                        fetchGames(0)
+                      }}
+                    >
+                      Retry Loading Games
+                    </button>
+                  )}
                 </div>
               ) : games.filter(g => g.slug !== 'all-mix').map(game => {
                 const gameUnavailable = game.is_available === false
