@@ -95,12 +95,15 @@ export function PwaProvider({ children }) {
   }, [])
 
   const triggerInstall = useCallback(async () => {
-    if (deferredPrompt) {
+    const promptEvent = deferredPrompt || earlyDeferredPrompt
+    if (promptEvent) {
+      earlyDeferredPrompt = null
+      setDeferredPrompt(null)
       try {
-        await deferredPrompt.prompt()
-        const choice = await deferredPrompt.userChoice
-        if (choice?.outcome === 'accepted') {
-          setDeferredPrompt(null)
+        await promptEvent.prompt()
+        const choice = await promptEvent.userChoice
+        if (choice?.outcome !== 'accepted') {
+          setShowGuide(true)
         }
       } catch {
         setShowGuide(true)

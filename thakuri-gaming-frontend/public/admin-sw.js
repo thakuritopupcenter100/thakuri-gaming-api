@@ -1,4 +1,4 @@
-const ADMIN_CACHE_NAME = 'thakuri-admin-pwa-v2'
+const ADMIN_CACHE_NAME = 'thakuri-admin-pwa-v3'
 const ADMIN_APP_SHELL = [
   '/admin',
   '/admin.html',

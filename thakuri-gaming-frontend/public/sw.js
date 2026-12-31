@@ -1,4 +1,4 @@
-const CACHE_NAME = 'thakuri-pwa-v3'
+const CACHE_NAME = 'thakuri-pwa-v4'
 const API_CACHE_NAME = 'thakuri-pwa-api-v1'
 const APP_SHELL = [
   '/',

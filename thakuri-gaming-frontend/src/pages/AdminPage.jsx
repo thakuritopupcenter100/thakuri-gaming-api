@@ -293,12 +293,21 @@ export default function AdminPage() {
           </form>
           <button
             type="button"
-            className="btn btn-outline"
-            style={{ width: '100%', marginTop: 12, borderColor: 'var(--primary-cyan)', color: 'var(--primary-cyan)' }}
+            className={`btn ${pwa?.canNativeInstall ? 'btn-primary' : 'btn-outline'}`}
+            style={
+              pwa?.canNativeInstall
+                ? { width: '100%', marginTop: 12 }
+                : { width: '100%', marginTop: 12, borderColor: 'var(--primary-cyan)', color: 'var(--primary-cyan)' }
+            }
             onClick={() => pwa?.triggerInstall()}
           >
             📲 Install Admin App
           </button>
+          <p style={{ color: 'var(--text-dim)', fontSize: '0.76rem', textAlign: 'center', marginTop: 8 }}>
+            {pwa?.canNativeInstall
+              ? 'Chrome/Edge install ready — PIN is not required to install, only to open Admin.'
+              : 'PIN is not required to install. PIN is required to access Admin Panel.'}
+          </p>
           <div style={{ textAlign: 'center', marginTop: 15 }}>
             <a href="/" className="admin-back-link">← Back to Store</a>
           </div>
@@ -378,7 +387,7 @@ export default function AdminPage() {
             </div>
           </li>
           <li className="admin-nav-item">
-            <button onClick={() => { sessionStorage.removeItem('admin_auth'); localStorage.removeItem('tk_admin_token'); navigate('/') }}>
+            <button onClick={() => { sessionStorage.removeItem('admin_auth'); localStorage.removeItem('tk_admin_token'); window.location.href = '/' }}>
               🚪 Exit Admin
             </button>
           </li>
@@ -408,7 +417,7 @@ export default function AdminPage() {
               type="button"
               className="btn btn-outline btn-sm"
               style={{ minHeight: 36, padding: '6px 10px', fontSize: '0.76rem' }}
-              onClick={() => { sessionStorage.removeItem('admin_auth'); localStorage.removeItem('tk_admin_token'); navigate('/') }}
+              onClick={() => { sessionStorage.removeItem('admin_auth'); localStorage.removeItem('tk_admin_token'); window.location.href = '/' }}
             >
               🚪 Exit
             </button>

@@ -88,13 +88,13 @@ export default function PwaInstallPrompt() {
             ) : (
               <ol className="pwa-guide-steps">
                 <li>
-                  Chrome / Browser को माथि दायाँपट्टि रहेको <strong>⋮ Menu</strong> मा थिच्नुहोस्।
+                  <strong>Desktop (Chrome / Edge):</strong> Address bar को <strong>Install icon (⊕)</strong> मा थिच्नुहोस्, वा <strong>⋮ Menu → Cast, save, and share → Install THAKURI GAMING STORE</strong> छान्नुहोस्।
                 </li>
                 <li>
-                  <strong>&quot;Install app&quot;</strong> वा <strong>&quot;Add to Home screen&quot;</strong> मा थिच्नुहोस्।
+                  <strong>Mobile (Chrome / Edge):</strong> Browser को माथि दायाँपट्टि रहेको <strong>⋮ Menu</strong> मा थिच्नुहोस् र <strong>&quot;Install app&quot;</strong> वा <strong>&quot;Add to Home screen&quot;</strong> छान्नुहोस्।
                 </li>
                 <li>
-                  <strong>&quot;Install&quot;</strong> confirm गर्नुहोस् — Home Screen मा icon देखिनेछ!
+                  <strong>&quot;Install&quot;</strong> confirm गर्नुहोस् — Desktop/Home Screen मा app icon देखिनेछ!
                 </li>
               </ol>
             )}

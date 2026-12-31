@@ -1,4 +1,4 @@
-import { Routes, Route, Link } from 'react-router-dom'
+import { Routes, Route, Link, Navigate } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext.jsx'
 import { ToastProvider } from './context/ToastContext.jsx'
 import { PwaProvider } from './context/PwaContext.jsx'
@@ -50,6 +50,7 @@ function App() {
             <Route path="/support-topup" element={<SupportTopupPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/admin/*" element={<AdminPage />} />
+            <Route path="/admin.html" element={<Navigate to="/admin" replace />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
           <PwaInstallPrompt />
