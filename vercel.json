@@ -17,6 +17,19 @@
       ]
     },
     {
+      "source": "/admin-sw.js",
+      "headers": [
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/admin"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
       "source": "/admin(.*)",
       "headers": [
         {
@@ -41,7 +54,15 @@
       "destination": "/api/index"
     },
     {
-      "source": "/((?!api/|assets/|images/|icons/|favicon\\.svg|icons\\.svg|manifest\\.webmanifest|sw\\.js|robots\\.txt|sitemap\\.xml).*)",
+      "source": "/admin",
+      "destination": "/admin.html"
+    },
+    {
+      "source": "/admin/(.*)",
+      "destination": "/admin.html"
+    },
+    {
+      "source": "/((?!api/|assets/|images/|icons/|favicon\\.svg|icons\\.svg|manifest\\.webmanifest|admin-manifest\\.webmanifest|sw\\.js|admin-sw\\.js|admin\\.html|robots\\.txt|sitemap\\.xml).*)",
       "destination": "/index.html"
     }
   ]

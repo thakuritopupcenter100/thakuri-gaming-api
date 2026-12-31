@@ -1,0 +1,33 @@
+{
+  "id": "/admin",
+  "name": "THAKURI GAMING STORE Admin",
+  "short_name": "THAKURI Admin",
+  "description": "THAKURI GAMING STORE Admin — Manage orders, payments, games, packages, and store settings.",
+  "start_url": "/admin",
+  "scope": "/admin",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#07080e",
+  "theme_color": "#07080e",
+  "categories": ["business", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/admin-pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/admin-pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/admin-pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

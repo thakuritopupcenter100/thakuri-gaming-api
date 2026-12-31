@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useToast } from '../context/ToastContext.jsx'
+import { usePwa } from '../context/PwaContext.jsx'
 
 // Admin sections
 import AdminOrders from './admin/AdminOrders.jsx'
@@ -38,6 +39,7 @@ export default function AdminPage() {
   const [editorUnlocking, setEditorUnlocking] = useState(false)
   const navigate = useNavigate()
   const { showToast } = useToast()
+  const pwa = usePwa()
 
   const fetchServiceStatus = useCallback(async () => {
     const token = localStorage.getItem('tk_admin_token')
@@ -196,19 +198,86 @@ export default function AdminPage() {
     return <div className="loading-spinner"><div className="spinner"></div> Loading...</div>
   }
 
+  const renderAdminInstallGuide = () => {
+    if (!pwa?.showGuide) return null
+    return (
+      <div className="modal-overlay active" onClick={() => pwa.setShowGuide(false)}>
+        <div className="modal-box pwa-guide-modal" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            className="modal-close"
+            aria-label="Close install guide"
+            onClick={() => pwa.setShowGuide(false)}
+          >
+            ✕
+          </button>
+
+          <div className="pwa-guide-header">
+            <img
+              src="/icons/admin-pwa-192x192.png"
+              alt="THAKURI GAMING STORE Admin"
+              className="pwa-guide-icon"
+            />
+            <h3>Install THAKURI GAMING STORE Admin</h3>
+            <p>Add the Admin Panel as a separate app on your home screen.</p>
+          </div>
+
+          {pwa.isIos ? (
+            <ol className="pwa-guide-steps">
+              <li>
+                Open <strong>/admin</strong> in Safari and tap the <strong>Share (⎙)</strong> button.
+              </li>
+              <li>
+                Scroll down and tap <strong>&quot;Add to Home Screen&quot;</strong>.
+              </li>
+              <li>
+                Confirm the name <strong>THAKURI GAMING STORE Admin</strong> and tap <strong>&quot;Add&quot;</strong>.
+              </li>
+            </ol>
+          ) : (
+            <ol className="pwa-guide-steps">
+              <li>
+                In Chrome / Edge, tap the <strong>⋮ Menu</strong> in the top-right corner.
+              </li>
+              <li>
+                Tap <strong>&quot;Install app&quot;</strong> or <strong>&quot;Add to Home screen&quot;</strong>.
+              </li>
+              <li>
+                Confirm <strong>&quot;Install&quot;</strong> — the Admin app icon will appear on your home screen!
+              </li>
+            </ol>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%', marginTop: 16 }}
+            onClick={() => pwa.setShowGuide(false)}
+          >
+            Got it
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   if (!adminUser) {
     return (
       <div className="admin-login-screen">
         <div className="admin-login-card">
           <div style={{ textAlign: 'center', marginBottom: 25 }}>
-            <div style={{ fontSize: '2.5rem', marginBottom: 10 }}>🛡️</div>
-            <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.8rem', fontWeight: 800 }}>Admin Access</h1>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: 5 }}>THAKURI TOPUP CENTER100</p>
+            <img
+              src="/icons/admin-pwa-192x192.png"
+              alt="THAKURI GAMING STORE Admin"
+              style={{ width: 72, height: 72, borderRadius: 16, marginBottom: 12, border: '1px solid var(--border-color)' }}
+            />
+            <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: '1.7rem', fontWeight: 800 }}>Admin Access</h1>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', marginTop: 5 }}>THAKURI GAMING STORE Admin</p>
           </div>
           <form onSubmit={handleAdminLogin}>
             <div className="form-group">
               <label className="form-label">Admin PIN</label>
-              <input className="form-input" type="password" placeholder="Enter Admin PIN"
+              <input className="form-input" type="password" inputMode="numeric" placeholder="Enter Admin PIN"
                 value={pinInput} onChange={e => { setPinInput(e.target.value); setPinError('') }} required />
             </div>
             {pinError && <p style={{ color: 'var(--accent-red)', fontSize: '0.85rem', marginBottom: 10 }}>{pinError}</p>}
@@ -216,10 +285,21 @@ export default function AdminPage() {
               {submitting ? 'Verifying...' : '🔑 Access Admin Panel'}
             </button>
           </form>
+          {pwa && !pwa.isStandalone && (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              style={{ width: '100%', marginTop: 12 }}
+              onClick={pwa.triggerInstall}
+            >
+              📲 Install Admin App
+            </button>
+          )}
           <div style={{ textAlign: 'center', marginTop: 15 }}>
-            <a href="/" className="admin-back-link">← Back to Home</a>
+            <a href="/" className="admin-back-link">← Back to Store</a>
           </div>
         </div>
+        {renderAdminInstallGuide()}
       </div>
     )
   }
@@ -266,12 +346,12 @@ export default function AdminPage() {
       {/* Sidebar */}
       <aside className="admin-sidebar">
         <div className="admin-brand">
-          <img src="/assets/logo.png" alt="Logo" onError={e => e.target.style.display='none'} />
+          <img src="/icons/admin-pwa-192x192.png" alt="THAKURI GAMING STORE Admin" style={{ borderRadius: 8 }} onError={e => e.target.style.display='none'} />
           <div>
-            <div style={{ fontFamily: 'var(--font-heading)', fontWeight: 800, fontSize: '0.95rem', color: 'var(--primary-cyan)' }}>
-              THAKURI TOPUP
+            <div style={{ fontFamily: 'var(--font-heading)', fontWeight: 800, fontSize: '0.92rem', color: 'var(--primary-cyan)' }}>
+              THAKURI GAMING STORE
             </div>
-            <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)' }}>Admin Panel</div>
+            <div style={{ fontSize: '0.72rem', color: 'var(--text-dim)', fontWeight: 700 }}>Admin App</div>
           </div>
         </div>
 
@@ -281,6 +361,14 @@ export default function AdminPage() {
               <button onClick={() => setActiveSection(item.id)}>{item.label}</button>
             </li>
           ))}
+
+          {pwa && !pwa.isStandalone && (
+            <li className="admin-nav-item">
+              <button onClick={pwa.triggerInstall} style={{ color: 'var(--primary-cyan)' }}>
+                📲 Install Admin App
+              </button>
+            </li>
+          )}
 
           <li style={{ marginTop: 'auto', borderTop: '1px solid var(--border-color)', paddingTop: 10 }}>
             <div style={{ padding: '10px 16px', fontSize: '0.82rem', color: 'var(--text-dim)' }}>
@@ -297,6 +385,36 @@ export default function AdminPage() {
 
       {/* Main Content */}
       <main className="admin-content">
+        <div className="admin-mobile-header">
+          <div className="admin-mobile-brand">
+            <img src="/icons/admin-pwa-192x192.png" alt="THAKURI GAMING STORE Admin" onError={e => e.target.style.display='none'} />
+            <div className="admin-mobile-brand-text">
+              <strong>THAKURI GAMING STORE</strong>
+              <span>Admin Panel</span>
+            </div>
+          </div>
+          <div className="admin-mobile-header-actions">
+            {pwa && !pwa.isStandalone && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                style={{ minHeight: 36, padding: '6px 10px', fontSize: '0.76rem' }}
+                onClick={pwa.triggerInstall}
+              >
+                📲 Install
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              style={{ minHeight: 36, padding: '6px 10px', fontSize: '0.76rem' }}
+              onClick={() => { sessionStorage.removeItem('admin_auth'); localStorage.removeItem('tk_admin_token'); navigate('/') }}
+            >
+              🚪 Exit
+            </button>
+          </div>
+        </div>
+
         <div className="admin-mobile-bar">
           {NAV_ITEMS.map(item => (
             <button
@@ -308,31 +426,24 @@ export default function AdminPage() {
               {item.label}
             </button>
           ))}
-          <button
-            type="button"
-            className="admin-mobile-tab"
-            onClick={() => { sessionStorage.removeItem('admin_auth'); localStorage.removeItem('tk_admin_token'); navigate('/') }}
-          >
-            🚪 Exit
-          </button>
         </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
+        <div className="admin-top-bar">
           <div style={{ fontSize: '0.85rem', fontWeight: 700, color: ordersPaused ? '#fca5a5' : 'var(--accent-green)', paddingTop: 4 }}>
             {ordersPaused ? '⏸ Service Temporarily Paused — All new orders stopped' : '● All Games Accepting Orders'}
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 3 }}>
+          <div className="admin-top-actions">
+            <div className="admin-editor-action">
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                 <button
                   type="button"
                   className={`btn btn-sm ${activeSection === 'website-editor' ? 'btn-primary' : 'btn-outline'}`}
-                  style={{ fontSize: '0.75rem', padding: '5px 10px', minHeight: 'auto' }}
+                  style={{ fontSize: '0.75rem', padding: '6px 10px', minHeight: 36 }}
                   onClick={handleOpenWebsiteEditor}
                 >
                   ⚙ WEBSITE EDITOR
                 </button>
               </div>
-              <div style={{ fontSize: '0.68rem', lineHeight: 1.3, color: 'var(--text-muted)', textAlign: 'right' }}>
+              <div className="admin-editor-note">
                 <div>अनावश्यक रूपमा क्लिक नगर्नुहोस्।</div>
                 <div>Do not click unless necessary.</div>
               </div>
@@ -340,6 +451,7 @@ export default function AdminPage() {
             <button
               type="button"
               className={`btn btn-sm ${ordersPaused ? 'btn-primary' : 'btn-danger'}`}
+              style={{ minHeight: 38 }}
               onClick={handleToggleAllGames}
               disabled={pauseLoading}
             >
@@ -349,6 +461,7 @@ export default function AdminPage() {
         </div>
         {renderSection()}
       </main>
+      {renderAdminInstallGuide()}
 
       {showEditorPrompt && (
         <div

@@ -54,7 +54,11 @@ export function PwaProvider({ children }) {
       setDeferredPrompt(null)
       setShowGuide(false)
       setIsStandalone(true)
-      showToast('THAKURI GAMING STORE App installed!', 'success')
+      const isAdminRoute = window.location.pathname.startsWith('/admin')
+      showToast(
+        isAdminRoute ? 'THAKURI GAMING STORE Admin installed!' : 'THAKURI GAMING STORE App installed!',
+        'success'
+      )
     }
 
     window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt)
