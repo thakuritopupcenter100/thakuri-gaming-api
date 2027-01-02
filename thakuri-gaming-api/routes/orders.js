@@ -55,6 +55,7 @@ router.post('/', orderSubmitLimiter, authMiddleware, upload.single('screenshot')
         const {
             game_id,
             package_id,
+            quantity,
             player_id,
             server_id,
             account_password,
@@ -65,6 +66,16 @@ router.post('/', orderSubmitLimiter, authMiddleware, upload.single('screenshot')
             customer_phone,
             customer_email
         } = req.body;
+
+        const parsedQuantity = (quantity === undefined || quantity === null || String(quantity).trim() === '')
+            ? 1
+            : Number(quantity);
+        if (!Number.isInteger(parsedQuantity) || parsedQuantity < 1) {
+            return res.status(400).json({
+                success: false,
+                error: 'Quantity must be a whole number of at least 1.'
+            });
+        }
 
         const resolvedOrderType = String(order_type || '').trim() === 'customer_support'
             ? 'customer_support'
@@ -184,7 +195,8 @@ router.post('/', orderSubmitLimiter, authMiddleware, upload.single('screenshot')
         }
 
         const orderId = `TK-${Math.floor(100000 + Math.random() * 900000)}`;
-        const exactAmount = Number(pkg.price);
+        const unitPrice = Number(pkg.price);
+        const exactAmount = Math.round(unitPrice * parsedQuantity * 100) / 100;
         let screenshotPath = null;
 
         if (req.file && req.file.buffer) {
@@ -215,6 +227,8 @@ router.post('/', orderSubmitLimiter, authMiddleware, upload.single('screenshot')
             package_id: pkg.id,
             package_name: pkg.name,
             amount_currency: game.currency_name,
+            quantity: parsedQuantity,
+            unit_price: unitPrice,
             price: exactAmount,
             expected_amount: exactAmount,
             paid_amount: null,
@@ -294,7 +308,7 @@ router.get('/track/:id', optionalAuthMiddleware, async (req, res) => {
         }
 
         const order = await Order.findOne(query)
-            .select('id game_name package_name amount_currency price player_id server_id payment_method payment_verified status created_at updated_at admin_notes messages supplier_provider supplier_order_id supplier_status supplier_failure_reason supplier_last_checked_at')
+            .select('id game_name package_name amount_currency quantity unit_price price player_id server_id payment_method payment_verified status created_at updated_at admin_notes messages supplier_provider supplier_order_id supplier_status supplier_failure_reason supplier_last_checked_at')
             .lean();
 
         if (!order) {
@@ -322,7 +336,7 @@ router.get('/track', authMiddleware, async (req, res) => {
         }
         const pendingOrders = await Order.find(query)
             .sort({ created_at: -1 })
-            .select('id game_name package_name amount_currency price player_id server_id payment_method status created_at updated_at admin_notes messages supplier_status supplier_failure_reason')
+            .select('id game_name package_name amount_currency quantity unit_price price player_id server_id payment_method status created_at updated_at admin_notes messages supplier_status supplier_failure_reason')
             .lean();
         if (!pendingOrders || pendingOrders.length === 0) {
             return res.status(404).json({ success: false, error: 'No pending orders found.' });

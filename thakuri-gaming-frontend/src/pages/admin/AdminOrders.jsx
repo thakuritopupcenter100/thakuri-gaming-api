@@ -649,7 +649,9 @@ export default function AdminOrders() {
                               </span>
                             )}
                           </div>
-                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{o.package_name}</div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                            {o.package_name}{Number(o.quantity) > 1 ? ` × ${o.quantity}` : ''}
+                          </div>
                         </div>
                       </div>
                     </td>
@@ -788,7 +790,7 @@ export default function AdminOrders() {
             <button className="modal-close" onClick={() => !verifyingPayment && setVerifyModal(null)}>×</button>
             <h3 style={{ fontFamily: 'var(--font-heading)', marginBottom: 8 }}>🛡️ Verify / Reject Payment</h3>
             <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: 14 }}>
-              Order <strong style={{ color: 'var(--primary-cyan)' }}>#{verifyModal.id}</strong> • {verifyModal.game_name} ({verifyModal.package_name})
+              Order <strong style={{ color: 'var(--primary-cyan)' }}>#{verifyModal.id}</strong> • {verifyModal.game_name} ({verifyModal.package_name}{Number(verifyModal.quantity) > 1 ? ` × ${verifyModal.quantity}` : ''})
             </p>
 
             <div className="detail-grid-2" style={{ marginBottom: 14 }}>
@@ -918,7 +920,8 @@ export default function AdminOrders() {
             <div className="detail-grid-2" style={{ marginBottom: 14 }}>
               {[
                 { label: '🎮 Game', value: detailModal.game_name },
-                { label: '📦 Package', value: detailModal.package_name },
+                { label: '📦 Package', value: `${detailModal.package_name}${Number(detailModal.quantity) > 1 ? ` × ${detailModal.quantity}` : ''}` },
+                Number(detailModal.quantity) > 1 ? { label: '🔢 Quantity', value: `${detailModal.quantity} × Rs. ${detailModal.unit_price ?? Math.round((Number(detailModal.price) / Number(detailModal.quantity)) * 100) / 100}` } : null,
                 { label: '🆔 Player ID', value: detailModal.player_id, mono: true },
                 detailModal.server_id ? { label: '🌐 Server / Zone', value: detailModal.server_id, mono: true } : null,
                 (detailModal.has_account_password || detailModal.account_password_masked)

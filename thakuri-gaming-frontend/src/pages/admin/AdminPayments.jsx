@@ -242,7 +242,7 @@ export default function AdminPayments() {
                       <td>
                         <div className="order-id-cell">#{o.id}</div>
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                          {o.game_name} • {o.package_name}
+                          {o.game_name} • {o.package_name}{Number(o.quantity) > 1 ? ` × ${o.quantity}` : ''}
                         </div>
                       </td>
                       <td>
@@ -324,6 +324,13 @@ export default function AdminPayments() {
                 <span style={{ color: 'var(--text-muted)' }}>Transaction ID:</span>
                 <strong style={{ color: 'var(--primary-cyan)', fontFamily: 'monospace', wordBreak: 'break-all' }}>
                   {inspectOrder.transaction_code || 'Not provided'}
+                </strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
+                <span style={{ color: 'var(--text-muted)' }}>Package:</span>
+                <strong>
+                  {inspectOrder.game_name} • {inspectOrder.package_name}
+                  {Number(inspectOrder.quantity) > 1 ? ` × ${inspectOrder.quantity}` : ''}
                 </strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>

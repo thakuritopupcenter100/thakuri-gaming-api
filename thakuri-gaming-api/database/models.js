@@ -90,6 +90,8 @@ const OrderSchema = new Schema({
     package_id: { type: Number, required: true },
     package_name: { type: String, required: true },
     amount_currency: { type: String, default: 'Diamonds' },
+    quantity: { type: Number, default: 1, min: 1 },
+    unit_price: { type: Number, default: null },
     price: { type: Number, required: true },
     expected_amount: { type: Number, default: null },
     paid_amount: { type: Number, default: null },

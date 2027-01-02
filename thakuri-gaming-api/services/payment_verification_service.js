@@ -140,7 +140,7 @@ async function initiateKhaltiPayment({ order, returnUrl, websiteUrl }) {
         website_url: websiteUrl,
         amount: expectedAmountPaisa,
         purchase_order_id: order.id,
-        purchase_order_name: `${order.game_name} - ${order.package_name}`,
+        purchase_order_name: `${order.game_name} - ${order.package_name}${Number(order.quantity) > 1 ? ` x${order.quantity}` : ''}`,
         customer_info: {
             name: order.user_name || 'Guest Customer',
             ...(order.user_email ? { email: order.user_email } : {}),

@@ -114,7 +114,7 @@ export default function UserProfileModal({ onClose, ordersOnly = false, siteInfo
       'Hello THAKURI GAMING STORE, I need help with my Customer Support Top-Up order:',
       `Order ID: #${o.id}`,
       `Game: ${o.game_name}`,
-      `Package: ${o.package_name}`,
+      `Package: ${o.package_name}${Number(o.quantity) > 1 ? ` × ${o.quantity}` : ''}`,
       `Player UID: ${o.player_id}`,
     ]
     if (o.server_id) lines.push(`Zone ID: ${o.server_id}`)
@@ -194,7 +194,9 @@ export default function UserProfileModal({ onClose, ordersOnly = false, siteInfo
                     justifyContent: 'center', fontSize: '1.1rem', flexShrink: 0
                   }}>🎮</div>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: '0.9rem', wordBreak: 'break-word' }}>{o.game_name} - {o.package_name}</div>
+                    <div style={{ fontWeight: 700, fontSize: '0.9rem', wordBreak: 'break-word' }}>
+                      {o.game_name} - {o.package_name}{Number(o.quantity) > 1 ? ` × ${o.quantity}` : ''}
+                    </div>
                     <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', marginTop: 2, wordBreak: 'break-word' }}>
                       <span style={{ fontFamily: 'monospace', color: 'var(--primary-cyan)' }}>#{o.id}</span> • Player: <span style={{ fontFamily: 'monospace' }}>{o.player_id}</span>
                     </div>
@@ -251,7 +253,8 @@ export default function UserProfileModal({ onClose, ordersOnly = false, siteInfo
             <div className="detail-grid-2" style={{ marginBottom: 16 }}>
               {[
                 { label: '🎮 Game', value: selectedOrder.game_name },
-                { label: '📦 Package', value: selectedOrder.package_name },
+                { label: '📦 Package', value: `${selectedOrder.package_name}${Number(selectedOrder.quantity) > 1 ? ` × ${selectedOrder.quantity}` : ''}` },
+                Number(selectedOrder.quantity) > 1 ? { label: '🔢 Quantity', value: `${selectedOrder.quantity} × Rs. ${selectedOrder.unit_price ?? Math.round((Number(selectedOrder.price) / Number(selectedOrder.quantity)) * 100) / 100}` } : null,
                 { label: '🆔 Player ID', value: selectedOrder.player_id, mono: true },
                 selectedOrder.server_id ? { label: '🌐 Server / Zone', value: selectedOrder.server_id, mono: true } : null,
                 { label: '💰 Amount', value: `Rs. ${selectedOrder.price}`, color: 'var(--accent-gold)' },

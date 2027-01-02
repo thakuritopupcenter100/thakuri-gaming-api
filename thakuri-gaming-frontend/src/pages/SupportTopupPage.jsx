@@ -90,6 +90,7 @@ export default function SupportTopupPage() {
   const [ordersPaused, setOrdersPaused] = useState(false)
   const [selectedGameId, setSelectedGameId] = useState(3)
   const [selectedPackage, setSelectedPackage] = useState(null)
+  const [quantity, setQuantity] = useState(1)
 
   const [playerUid, setPlayerUid] = useState('')
   const [zoneId, setZoneId] = useState('')
@@ -187,9 +188,19 @@ export default function SupportTopupPage() {
     (paymentMethod === 'fonepay' && a.id === 'bank_transfer')
   )
 
+  const unitPrice = selectedPackage ? Number(selectedPackage.price) : 0
+  const totalAmount = selectedPackage ? Math.round(unitPrice * quantity * 100) / 100 : 0
+
+  function updateQuantity(nextVal) {
+    const parsed = parseInt(nextVal, 10)
+    const safeQty = Number.isFinite(parsed) && parsed >= 1 ? parsed : 1
+    setQuantity(safeQty)
+  }
+
   function handleSelectGame(game) {
     setSelectedGameId(game.id)
     setSelectedPackage(game.packages?.[0] || null)
+    setQuantity(1)
     setOrderResult(null)
     if (Number(game.id) !== 4) {
       setZoneId('')
@@ -210,7 +221,7 @@ export default function SupportTopupPage() {
       'Hello THAKURI GAMING STORE, I placed a Customer Support Top-Up order:',
       `Order ID: #${order.id}`,
       `Game: ${order.game_name}`,
-      `Package: ${order.package_name}`,
+      `Package: ${order.package_name}${Number(order.quantity) > 1 ? ` × ${order.quantity}` : ''}`,
       `Player UID: ${order.player_id}`,
     ]
     if (order.server_id) {
@@ -261,6 +272,7 @@ export default function SupportTopupPage() {
       formData.append('order_type', 'customer_support')
       formData.append('game_id', String(activeGame.id))
       formData.append('package_id', String(selectedPackage.id))
+      formData.append('quantity', String(quantity))
       formData.append('player_id', cleanUid)
       if (needsZone && cleanZone) {
         formData.append('server_id', cleanZone)
@@ -442,7 +454,7 @@ export default function SupportTopupPage() {
                   Order Placed — Pending Support
                 </h2>
                 <p style={{ color: 'var(--text-muted)', marginBottom: 18 }}>
-                  Order ID: <strong style={{ color: 'var(--primary-cyan)', fontFamily: 'monospace' }}>#{orderResult.id}</strong> • {orderResult.game_name} — {orderResult.package_name} (Rs. {orderResult.price})
+                  Order ID: <strong style={{ color: 'var(--primary-cyan)', fontFamily: 'monospace' }}>#{orderResult.id}</strong> • {orderResult.game_name} — {orderResult.package_name}{Number(orderResult.quantity) > 1 ? ` × ${orderResult.quantity}` : ''} (Rs. {orderResult.price})
                 </p>
                 <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 12 }}>
                   <a
@@ -519,6 +531,101 @@ export default function SupportTopupPage() {
                   })}
                 </div>
 
+                {selectedPackage && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 12,
+                      padding: '12px 14px',
+                      marginBottom: 22,
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'rgba(0, 240, 255, 0.06)',
+                      border: '1px solid rgba(0, 240, 255, 0.25)',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>
+                        {selectedPackage.name}
+                      </div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                        Unit Price: Rs. {unitPrice} {quantity > 1 ? `× ${quantity} = Rs. ${totalAmount}` : ''}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                      <div style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        background: 'rgba(0,0,0,0.35)',
+                        border: '1px solid var(--border-color)',
+                        borderRadius: 8,
+                        padding: '3px 5px',
+                      }}>
+                        <button
+                          type="button"
+                          aria-label="Decrease quantity"
+                          disabled={quantity <= 1}
+                          onClick={() => updateQuantity(quantity - 1)}
+                          style={{
+                            width: 28,
+                            height: 28,
+                            borderRadius: 6,
+                            border: 'none',
+                            background: quantity <= 1 ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.12)',
+                            color: quantity <= 1 ? 'var(--text-dim)' : '#fff',
+                            fontWeight: 800,
+                            fontSize: '1rem',
+                            cursor: quantity <= 1 ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min={1}
+                          aria-label="Quantity"
+                          value={quantity}
+                          onChange={e => updateQuantity(e.target.value)}
+                          style={{
+                            width: 48,
+                            textAlign: 'center',
+                            background: 'transparent',
+                            border: 'none',
+                            color: '#fff',
+                            fontWeight: 800,
+                            fontSize: '0.92rem',
+                            outline: 'none',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          aria-label="Increase quantity"
+                          onClick={() => updateQuantity(quantity + 1)}
+                          style={{
+                            width: 28,
+                            height: 28,
+                            borderRadius: 6,
+                            border: 'none',
+                            background: 'var(--primary-cyan)',
+                            color: '#07101f',
+                            fontWeight: 900,
+                            fontSize: '1rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          +
+                        </button>
+                      </div>
+                      <div style={{ fontWeight: 800, color: 'var(--accent-gold)', fontSize: '1.05rem', fontFamily: 'var(--font-heading)' }}>
+                        Rs. {totalAmount}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {/* Step 3: Player UID (NO Password) */}
                 <h2 style={{ fontSize: '1.08rem', margin: '0 0 12px', color: d.heading_color }}>
                   3. Enter Player Details
@@ -557,7 +664,7 @@ export default function SupportTopupPage() {
 
                 {/* Step 4: Payment Method (Existing Personal QR System) */}
                 <h2 style={{ fontSize: '1.08rem', margin: '18px 0 12px', color: d.heading_color }}>
-                  4. Payment ({selectedPackage ? `Rs. ${selectedPackage.price}` : 'Select package'})
+                  4. Payment ({selectedPackage ? `Rs. ${totalAmount}` : 'Select package'})
                 </h2>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 16 }}>
                   {PAYMENT_METHODS.map(pm => {
@@ -609,7 +716,7 @@ export default function SupportTopupPage() {
                       {activeAccount.account_name && <div>Account: <strong>{activeAccount.account_name}</strong></div>}
                       {activeAccount.account_number && <div>Number: <strong style={{ fontFamily: 'monospace' }}>{activeAccount.account_number}</strong></div>}
                       {selectedPackage && (
-                        <div>Exact Amount: <strong style={{ color: 'var(--accent-gold)' }}>Rs. {selectedPackage.price}</strong></div>
+                        <div>Exact Amount: <strong style={{ color: 'var(--accent-gold)' }}>Rs. {totalAmount}</strong>{quantity > 1 ? ` (${quantity} × Rs. ${unitPrice})` : ''}</div>
                       )}
                     </div>
                   </div>
@@ -658,7 +765,7 @@ export default function SupportTopupPage() {
                 >
                   {submitting
                     ? '⏳ Placing Order...'
-                    : `🛒 Place Order${selectedPackage ? ` (Rs. ${selectedPackage.price})` : ''}`}
+                    : `🛒 Place Order${selectedPackage ? ` (Rs. ${totalAmount})` : ''}`}
                 </button>
               </form>
             )}

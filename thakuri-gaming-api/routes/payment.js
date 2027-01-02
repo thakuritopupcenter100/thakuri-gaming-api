@@ -170,6 +170,7 @@ router.post('/khalti/initiate', authMiddleware, async (req, res) => {
         const {
             game_id,
             package_id,
+            quantity,
             player_id,
             server_id,
             account_password,
@@ -177,6 +178,16 @@ router.post('/khalti/initiate', authMiddleware, async (req, res) => {
             customer_phone,
             customer_email
         } = req.body || {};
+
+        const parsedQuantity = (quantity === undefined || quantity === null || String(quantity).trim() === '')
+            ? 1
+            : Number(quantity);
+        if (!Number.isInteger(parsedQuantity) || parsedQuantity < 1) {
+            return res.status(400).json({
+                success: false,
+                error: 'Quantity must be a whole number of at least 1.'
+            });
+        }
 
         if (!game_id || !package_id || !player_id || !String(player_id).trim()) {
             return res.status(400).json({
@@ -231,7 +242,8 @@ router.post('/khalti/initiate', authMiddleware, async (req, res) => {
             });
         }
 
-        const exactAmount = Number(pkg.price);
+        const unitPrice = Number(pkg.price);
+        const exactAmount = Math.round(unitPrice * parsedQuantity * 100) / 100;
         const orderId = `TK-${Math.floor(100000 + Math.random() * 900000)}`;
         const userId = req.user.id;
 
@@ -246,6 +258,8 @@ router.post('/khalti/initiate', authMiddleware, async (req, res) => {
             package_id: pkg.id,
             package_name: pkg.name,
             amount_currency: game.currency_name,
+            quantity: parsedQuantity,
+            unit_price: unitPrice,
             price: exactAmount,
             expected_amount: exactAmount,
             paid_amount: null,

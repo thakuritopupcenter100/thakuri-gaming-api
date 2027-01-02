@@ -36,6 +36,7 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
   const { currentUser } = useAuth()
   const [servicePaused, setServicePaused] = useState(Boolean(ordersPaused))
   const [selectedPackage, setSelectedPackage] = useState(null)
+  const [quantity, setQuantity] = useState(1)
   const [paymentMethod, setPaymentMethod] = useState('esewa')
   const [paymentAccounts, setPaymentAccounts] = useState([])
   const [playerID, setPlayerID] = useState('')
@@ -69,6 +70,8 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
       const firstAvail = sortedPackages.find(p => p.is_available !== false)
       setSelectedPackage(preselected || firstAvail || sortedPackages[0])
     }
+    setQuantity(1)
+    setKhaltiSession(null)
     setRobloxStep(1)
     setAccountPassword('')
     setCustomerEmail('')
@@ -166,6 +169,7 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
         const { data } = await paymentAPI.initiateKhalti({
           game_id: game.id || game.slug,
           package_id: selectedPackage.id,
+          quantity,
           player_id: playerID.trim(),
           server_id: !isRoblox && game.requires_server_id ? serverID.trim() : null,
           ...(isRoblox && accountPassword.trim() ? { account_password: accountPassword.trim() } : {}),
@@ -201,6 +205,7 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
       const formData = new FormData()
       formData.append('game_id', game.id || game.slug)
       formData.append('package_id', selectedPackage.id)
+      formData.append('quantity', String(quantity))
       formData.append('player_id', playerID.trim())
       if (!isRoblox && game.requires_server_id && serverID) formData.append('server_id', serverID)
       if (isRoblox && accountPassword.trim()) formData.append('account_password', accountPassword.trim())
@@ -246,6 +251,15 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
   }
 
   const selectedMethodMeta = PAYMENT_METHODS.find(m => m.id === paymentMethod) || PAYMENT_METHODS[0]
+  const unitPrice = selectedPackage ? Number(selectedPackage.price) : 0
+  const totalAmount = selectedPackage ? Math.round(unitPrice * quantity * 100) / 100 : 0
+
+  function updateQuantity(nextVal) {
+    const parsed = parseInt(nextVal, 10)
+    const safeQty = Number.isFinite(parsed) && parsed >= 1 ? parsed : 1
+    setQuantity(safeQty)
+    setKhaltiSession(null)
+  }
 
   function getSelectedQrImage() {
     const dbQr = activeAccount?.qr_image || activeAccount?.qr_code || ''
@@ -304,10 +318,19 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                 <span style={{ color: 'var(--text-muted)' }}>Package:</span>
-                <strong>{orderResult.package_name}</strong>
+                <strong>
+                  {orderResult.package_name}
+                  {Number(orderResult.quantity) > 1 ? ` × ${orderResult.quantity}` : ''}
+                </strong>
               </div>
+              {Number(orderResult.quantity) > 1 && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <span style={{ color: 'var(--text-muted)' }}>Quantity:</span>
+                  <strong>{orderResult.quantity} × Rs. {orderResult.unit_price ?? Math.round((Number(orderResult.price) / Number(orderResult.quantity)) * 100) / 100}</strong>
+                </div>
+              )}
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--text-muted)' }}>Amount:</span>
+                <span style={{ color: 'var(--text-muted)' }}>Total Amount:</span>
                 <strong style={{ color: 'var(--accent-gold)' }}>Rs. {orderResult.price}</strong>
               </div>
             </div>
@@ -357,7 +380,7 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
                   key={pkg.id}
                   className={`package-card ${selectedPackage?.id === pkg.id ? 'selected' : ''}`}
                   style={pkgUnavail ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
-                  onClick={() => !pkgUnavail && setSelectedPackage(pkg)}
+                  onClick={() => { if (!pkgUnavail) { setSelectedPackage(pkg); setKhaltiSession(null) } }}
                 >
                   {pkgUnavail
                     ? <span className="package-badge-label" style={{ background: 'rgba(239,68,68,0.85)', color: '#fff' }}>NOT AVAILABLE</span>
@@ -529,7 +552,7 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
                       <div
                         key={pkg.id}
                         className={`package-card ${isComplete ? 'package-card-full' : ''} ${selectedPackage?.id === pkg.id ? 'selected' : ''}`}
-                        onClick={() => setSelectedPackage(pkg)}
+                        onClick={() => { setSelectedPackage(pkg); setKhaltiSession(null) }}
                       >
                         {pkg.badge && <span className="package-badge-label">{pkg.badge}</span>}
                         <div className="package-name">{pkg.name}</div>
@@ -561,7 +584,7 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
                     <div
                       key={pkg.id}
                       className={`package-card ${selectedPackage?.id === pkg.id ? 'selected' : ''}`}
-                      onClick={() => setSelectedPackage(pkg)}
+                      onClick={() => { setSelectedPackage(pkg); setKhaltiSession(null) }}
                     >
                       {pkg.badge && <span className="package-badge-label">{pkg.badge}</span>}
                       <div className="package-name">{pkg.name}</div>
@@ -581,15 +604,15 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 flexWrap: 'wrap',
-                gap: 8,
-                padding: '10px 14px',
+                gap: 12,
+                padding: '12px 14px',
                 marginBottom: 18,
                 borderRadius: 'var(--radius-sm)',
                 background: 'rgba(0, 240, 255, 0.06)',
                 border: '1px solid rgba(0, 240, 255, 0.25)',
                 fontSize: '0.86rem'
               }}>
-                <div>
+                <div style={{ minWidth: 0 }}>
                   <span style={{ color: 'var(--text-muted)' }}>Selected: </span>
                   <strong style={{ color: '#fff' }}>{selectedPackage.name}</strong>
                   {/complete/i.test(selectedPackage.name || '') && (
@@ -597,12 +620,83 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
                       (Includes all levels from Level 6 to Level 30)
                     </span>
                   )}
+                  <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginTop: 3 }}>
+                    Unit Price: Rs. {unitPrice} {quantity > 1 ? `× ${quantity} = Rs. ${totalAmount}` : ''}
+                  </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                  {isRoblox && selectedPackage.original_price != null && Number(selectedPackage.original_price) > 0 && (
-                    <span className="package-orig-price" style={{ marginTop: 0 }}>Rs. {selectedPackage.original_price}</span>
-                  )}
-                  <strong style={{ color: 'var(--accent-gold)' }}>Rs. {selectedPackage.price}</strong>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <div style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    background: 'rgba(0,0,0,0.35)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: 8,
+                    padding: '3px 5px'
+                  }}>
+                    <button
+                      type="button"
+                      aria-label="Decrease quantity"
+                      disabled={quantity <= 1}
+                      onClick={() => updateQuantity(quantity - 1)}
+                      style={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 6,
+                        border: 'none',
+                        background: quantity <= 1 ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.12)',
+                        color: quantity <= 1 ? 'var(--text-dim)' : '#fff',
+                        fontWeight: 800,
+                        fontSize: '1rem',
+                        cursor: quantity <= 1 ? 'not-allowed' : 'pointer',
+                      }}
+                    >
+                      −
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      aria-label="Quantity"
+                      value={quantity}
+                      onChange={e => updateQuantity(e.target.value)}
+                      style={{
+                        width: 48,
+                        textAlign: 'center',
+                        background: 'transparent',
+                        border: 'none',
+                        color: '#fff',
+                        fontWeight: 800,
+                        fontSize: '0.92rem',
+                        outline: 'none',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-label="Increase quantity"
+                      onClick={() => updateQuantity(quantity + 1)}
+                      style={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 6,
+                        border: 'none',
+                        background: 'var(--primary-cyan)',
+                        color: '#07101f',
+                        fontWeight: 900,
+                        fontSize: '1rem',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      +
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+                    {isRoblox && selectedPackage.original_price != null && Number(selectedPackage.original_price) > 0 && (
+                      <span className="package-orig-price" style={{ marginTop: 0 }}>
+                        Rs. {Math.round(Number(selectedPackage.original_price) * quantity * 100) / 100}
+                      </span>
+                    )}
+                    <strong style={{ color: 'var(--accent-gold)', fontSize: '0.98rem' }}>Rs. {totalAmount}</strong>
+                  </div>
                 </div>
               </div>
             )}
@@ -673,7 +767,7 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
                 </div>
 
                 <div className="qr-amount-pill">
-                  प्याकेज: <strong>{khaltiSession.order.package_name || selectedPackage?.name}</strong> • तिर्नुपर्ने ठ्याक्कै रकम: <strong>NPR {khaltiSession.order.price}</strong>
+                  प्याकेज: <strong>{khaltiSession.order.package_name || selectedPackage?.name}{Number(khaltiSession.order.quantity) > 1 ? ` × ${khaltiSession.order.quantity}` : ''}</strong> • तिर्नुपर्ने ठ्याक्कै रकम: <strong>NPR {khaltiSession.order.price}</strong>
                 </div>
 
                 <p className="qr-instructions">
@@ -735,15 +829,15 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
                   )}
 
                   <div className="qr-amount-pill">
-                    प्याकेज: <strong>{selectedPackage?.name ?? '—'}</strong> • तिर्नुपर्ने ठ्याक्कै रकम: <strong>NPR {selectedPackage?.price ?? '—'}</strong>
+                    प्याकेज: <strong>{selectedPackage?.name ?? '—'}{selectedPackage && quantity > 1 ? ` × ${quantity}` : ''}</strong> • तिर्नुपर्ने ठ्याक्कै रकम: <strong>NPR {selectedPackage ? totalAmount : '—'}</strong>
                   </div>
 
                   <p className="qr-instructions" style={{ textTransform: 'uppercase', fontWeight: 600, lineHeight: 1.6 }}>
                     {isKhaltiDynamic ? (
-                      <>तलको <strong>KHALTI DYNAMIC QR बनाउनुहोस्</strong> बटन थिचेर <strong>NPR {selectedPackage?.price ?? '—'}</strong> को लागि तुरुन्तै भेरिफाई हुने QR बनाउनुहोस्। (CLICK GENERATE KHALTI DYNAMIC QR BELOW FOR NPR {selectedPackage?.price ?? '—'})</>
+                      <>तलको <strong>KHALTI DYNAMIC QR बनाउनुहोस्</strong> बटन थिचेर <strong>NPR {selectedPackage ? totalAmount : '—'}</strong> को लागि तुरुन्तै भेरिफाई हुने QR बनाउनुहोस्। (CLICK GENERATE KHALTI DYNAMIC QR BELOW FOR NPR {selectedPackage ? totalAmount : '—'})</>
                     ) : (
                       <>
-                        माथिको <strong>{selectedMethodMeta.label}</strong> स्क्यान गरेर ठ्याक्कै <strong>NPR {selectedPackage?.price ?? '—'}</strong> तिर्नुहोस्। <strong>REMARKS मा आफ्नो NAME राख्नुहोस्।</strong> तल आफ्नो TRANSACTION ID र पेमेन्टको SCREENSHOT अपलोड गर्नुहोस् — भेरिफाई नभएसम्म तपाईँको अर्डर <strong>PENDING</strong> रहनेछ।
+                        माथिको <strong>{selectedMethodMeta.label}</strong> स्क्यान गरेर ठ्याक्कै <strong>NPR {selectedPackage ? totalAmount : '—'}</strong> तिर्नुहोस्। <strong>REMARKS मा आफ्नो NAME राख्नुहोस्।</strong> तल आफ्नो TRANSACTION ID र पेमेन्टको SCREENSHOT अपलोड गर्नुहोस् — भेरिफाई नभएसम्म तपाईँको अर्डर <strong>PENDING</strong> रहनेछ।
                       </>
                     )}
                   </p>
@@ -819,12 +913,12 @@ export default function TopupModal({ game, ordersPaused = false, onClose, onRequ
                     {servicePaused
                       ? '⏸ Service Temporarily Paused'
                       : !currentUser
-                        ? `🔒 Register / Login to Top-Up — NPR ${selectedPackage?.price ?? '—'}`
+                        ? `🔒 Register / Login to Top-Up — NPR ${selectedPackage ? totalAmount : '—'}`
                         : submitting
                           ? (isKhaltiDynamic ? '⏳ Khalti QR बन्दैछ...' : '⏳ पेमेन्ट पठाउँदैछ...')
                           : isKhaltiDynamic
-                            ? `🟣 Khalti Dynamic QR बनाउनुहोस् — NPR ${selectedPackage?.price ?? '—'}`
-                            : `⚡ पेमेन्ट पठाउनुहोस् — NPR ${selectedPackage?.price ?? '—'}`}
+                            ? `🟣 Khalti Dynamic QR बनाउनुहोस् — NPR ${selectedPackage ? totalAmount : '—'}`
+                            : `⚡ पेमेन्ट पठाउनुहोस् — NPR ${selectedPackage ? totalAmount : '—'}`}
                   </button>
                 </div>
               </>

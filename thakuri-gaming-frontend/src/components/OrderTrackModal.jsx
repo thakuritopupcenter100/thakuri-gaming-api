@@ -99,7 +99,7 @@ export default function OrderTrackModal({ onClose, onOpenAuth, siteInfo = null }
         'Hello THAKURI GAMING STORE, I need help with my Customer Support Top-Up order:',
         `Order ID: #${order.id}`,
         `Game: ${order.game_name}`,
-        `Package: ${order.package_name}`,
+        `Package: ${order.package_name}${Number(order.quantity) > 1 ? ` × ${order.quantity}` : ''}`,
         `Player UID: ${order.player_id}`,
         ...(order.server_id ? [`Zone ID: ${order.server_id}`] : []),
         `Amount: Rs. ${order.price}`,
@@ -199,7 +199,8 @@ export default function OrderTrackModal({ onClose, onOpenAuth, siteInfo = null }
             <div className="detail-grid-2" style={{ marginBottom: 12 }}>
               {[
                 { label: '🎮 Game', value: order.game_name },
-                { label: '📦 Package', value: order.package_name },
+                { label: '📦 Package', value: `${order.package_name}${Number(order.quantity) > 1 ? ` × ${order.quantity}` : ''}` },
+                Number(order.quantity) > 1 ? { label: '🔢 Quantity', value: `${order.quantity} × Rs. ${order.unit_price ?? Math.round((Number(order.price) / Number(order.quantity)) * 100) / 100}` } : null,
                 { label: '🆔 Player ID', value: order.player_id, mono: true },
                 order.server_id ? { label: '🌐 Server / Zone', value: order.server_id, mono: true } : null,
                 { label: '💰 Amount', value: `Rs. ${order.price}`, color: 'var(--accent-gold)' },
